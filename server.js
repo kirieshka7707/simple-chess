@@ -17,6 +17,7 @@ const VARIANTS = ["chess", "abilities"];
 
 let db = { players: {} };
 try { db = JSON.parse(fs.readFileSync(DATA, "utf8")); } catch (e) { /* first run */ }
+db.requests = db.requests || [];   // friend requests: { id, from, to }
 const save = () => fs.writeFileSync(DATA, JSON.stringify(db));
 
 // Passwords are stored as salt:hash (scrypt). The server never keeps the password itself.
@@ -136,7 +137,18 @@ function viewFor(g, side) {
   return { ...s, ghost, b: s.b.slice() };
 }
 
-function stateFor(p) {
+// Friends and friend requests, sent with every state so the page can show them.
+const socialFor = p => {
+  const now = Date.now();
+  const friends = (p.friends || []).map(id => db.players[id]).filter(Boolean).map(f => ({
+    id: f.id, name: f.name, elo: f.elo,
+    status: busy(f.id) ? "in a game" : (now - (f.lastSeen || 0) < 10000 ? "online" : "offline"),
+  }));
+  const requests = db.requests.filter(r => r.to === p.id && db.players[r.from]).map(r => ({ id: r.id, from: db.players[r.from].name }));
+  return { friends, requests };
+};
+function stateFor(p) { p.lastSeen = Date.now(); return { ...stateFor0(p), social: socialFor(p) }; }
+function stateFor0(p) {
   if (queue.some(q => q.id === p.id)) return { status: "queued", me: { name: p.name, elo: p.elo, hasPassword: !!p.pass }, incoming: incomingFor(p), outgoing: outgoingFor(p) };
   const gid = playerGame[p.id];
   if (!gid) return { status: "idle", me: { name: p.name, elo: p.elo, hasPassword: !!p.pass }, incoming: incomingFor(p), outgoing: outgoingFor(p) };
@@ -253,7 +265,8 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, stateFor(p));
     }
     if (route === "POST /api/challenge") {
-      const target = Object.values(db.players).find(x => x.name.toLowerCase() === String(body.name || "").trim().toLowerCase());
+      const target = body.toId ? db.players[body.toId] : Object.values(db.players).find(x => x.name.toLowerCase() === String(body.name || "").trim().toLowerCase());
+      if (body.toId && !(p.friends || []).includes(body.toId)) return send(res, 400, { error: "You can only challenge friends this way." });
       if (!target) return send(res, 404, { error: "No player with that name." });
       if (target.id === p.id) return send(res, 400, { error: "You can't challenge yourself." });
       if (busy(target.id) || busy(p.id)) return send(res, 400, { error: "One of you is already in a game or searching." });
@@ -270,6 +283,39 @@ const server = http.createServer(async (req, res) => {
       if (busy(c.from) || busy(p.id)) return send(res, 400, { error: "One of you is busy now." });
       challenges = challenges.filter(x => x.id !== c.id && x.from !== c.from && x.from !== p.id && x.to !== p.id);
       startGame(c.from, c.to, c.v, c.t, false);
+      return send(res, 200, stateFor(p));
+    }
+    if (route === "POST /api/friends/request") {
+      const target = Object.values(db.players).find(x => x.name.toLowerCase() === String(body.name || "").trim().toLowerCase());
+      if (!target) return send(res, 404, { error: "No player with that name." });
+      if (target.id === p.id) return send(res, 400, { error: "You can't add yourself." });
+      if ((p.friends || []).includes(target.id)) return send(res, 400, { error: "You're already friends." });
+      if (db.requests.some(r => (r.from === p.id && r.to === target.id) || (r.from === target.id && r.to === p.id)))
+        return send(res, 400, { error: "A request is already pending between you." });
+      db.requests.push({ id: crypto.randomUUID(), from: p.id, to: target.id });
+      save();
+      return send(res, 200, stateFor(p));
+    }
+    if (route === "POST /api/friends/accept") {
+      const r = db.requests.find(x => x.id === body.id && x.to === p.id);
+      if (!r) return send(res, 404, { error: "That request is gone." });
+      const other = db.players[r.from];
+      db.requests = db.requests.filter(x => x.id !== r.id);
+      p.friends = [...new Set([...(p.friends || []), other.id])];
+      other.friends = [...new Set([...(other.friends || []), p.id])];
+      save();
+      return send(res, 200, stateFor(p));
+    }
+    if (route === "POST /api/friends/decline") {
+      db.requests = db.requests.filter(x => !(x.id === body.id && x.to === p.id));
+      save();
+      return send(res, 200, stateFor(p));
+    }
+    if (route === "POST /api/friends/remove") {
+      const other = db.players[body.id];
+      p.friends = (p.friends || []).filter(id => id !== body.id);
+      if (other) other.friends = (other.friends || []).filter(id => id !== p.id);
+      save();
       return send(res, 200, stateFor(p));
     }
     if (route === "POST /api/challenge/decline") {
