@@ -123,7 +123,7 @@ function pseudo(s){const out=[],b=s.b,w=s.w,n=s.n,h=s.h;
      if(s.c.includes(w?"K":"k")&&b[hh+7]===rk&&b[hh+5]==="."&&b[hh+6]==="."&&!attacked(s,hh+5,!w))add(i,hh+6,{castle:[hh+7,hh+5]});
      if(s.c.includes(w?"Q":"q")&&b[hh]===rk&&b[hh+1]==="."&&b[hh+2]==="."&&b[hh+3]==="."&&!attacked(s,hh+3,!w))add(i,hh+2,{castle:[hh,hh+3]})}}
   }else{const seen=new Set();for(const [dy,dx] of t==="r"?R:t==="b"?B:K)ray(s,r,f,dy,dx,(to,q,bounced)=>{if(seen.has(to))return;
-    if(q==="."||foe(q)){add(i,to,bounced?{bounce:true}:{});seen.add(to)}})}}
+    /* an armed pawn can never take a king */ if(q==="."||(foe(q)&&!(t==="p"&&q.toLowerCase()==="k"))){add(i,to,bounced?{bounce:true}:{});seen.add(to)}})}}
  return out}
 
 // Applies a move. Ability moves: ab "G"/"N" (piece vanishes), "Q" (pawn armed), "A" (vanished piece returns),
