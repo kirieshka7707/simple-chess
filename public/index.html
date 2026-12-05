@@ -263,7 +263,43 @@ if(m.ab)return m.ab==="X"?"Extra move":m.ab==="G"||m.ab==="N"?"Vanish":({Q:"Pawn
  if(inCheck(n,n.w))t+=legal(n).length?"+":"#";return t}
 const cpuTurn=()=>!online&&running&&$("mode").value==="cpu"&&cur().w!==human()&&!result();
 function play(m){path=[];ability=null;tick();if(flag){render();return}const s=cur(),n=apply(s,m);hist.push({s:n,k:key(n),m,t:notation(s,m,n),left:{...left}});since=performance.now();sel=-1;pending=null;render();think()}
-function think(){clearTimeout(timer);if(cpuTurn())timer=setTimeout(()=>{const m=best(cur(),ELO());if(m)play(m)},250)}
+// ---- Computer opponent: Stockfish 19 (lite, in this browser) for regular chess ----
+let cpu=null,cpuReady=null;
+function cpuEngine(){if(cpu)return cpuReady;
+ cpu=new Worker("stockfish-19-lite-single.js");
+ cpuReady=new Promise(res=>{const h=e=>{const l=String(e.data);
+  if(l==="uciok")cpu.postMessage("isready");
+  if(l==="readyok"){cpu.removeEventListener("message",h);res()}};
+  cpu.addEventListener("message",h);cpu.postMessage("uci")});
+ return cpuReady}
+// Stockfish's own Elo limit works from 1320 up; below that we use its skill levels (0-20).
+const cpuStrength=elo=>elo>=1320
+ ?["setoption name UCI_LimitStrength value true","setoption name UCI_Elo value "+elo]
+ :["setoption name UCI_LimitStrength value false","setoption name Skill Level value "+Math.round((elo-100)/122)];
+const thinkMs=elo=>Math.round(300+elo*0.8);
+// In the first 10 moves, pick randomly among the top moves that are nearly equal, so games don't repeat.
+function pickVaried(lines){const all=Object.values(lines);if(!all.length)return null;
+ const top=Math.max(...all.map(x=>x.cp));const ok=all.filter(x=>x.cp>=top-25);
+ return ok[Math.random()*ok.length|0].move}
+async function sfMove(uci,elo){await cpuEngine();
+ return new Promise(resolve=>{const opening=uci.length<10,lines={};
+  const h=e=>{const l=String(e.data);
+   if(l.startsWith("info ")){const m=l.match(/multipv (\d+).* score (cp|mate) (-?\d+).* pv (\S+)/);
+    if(m)lines[+m[1]]={cp:m[2]==="cp"?+m[3]:Math.sign(+m[3])*10000,move:m[4]}}
+   if(l.startsWith("bestmove")){cpu.removeEventListener("message",h);
+    resolve(opening?pickVaried(lines):l.split(" ")[1])}};
+  cpu.addEventListener("message",h);
+  cpu.postMessage("ucinewgame");
+  cpu.postMessage("setoption name MultiPV value "+(opening?3:1));
+  cpuStrength(elo).forEach(c=>cpu.postMessage(c));
+  cpu.postMessage("position startpos"+(uci.length?" moves "+uci.join(" "):""));
+  cpu.postMessage("go movetime "+thinkMs(elo))})}
+function think(){clearTimeout(timer);if(!cpuTurn())return;
+ timer=setTimeout(async()=>{const s=cur();let m=null;
+  if(s.v==="chess"){try{const bm=await sfMove(localMoves()||[],ELO());
+    m=bm?legal(s).find(x=>!x.ab&&!x.drop&&sqName(x.from)+sqName(x.to)+(x.promo||"")===bm)||null:null}catch(e){m=null}}
+  if(!m)m=best(s,ELO());            // abilities chess, or if the engine can't run
+  if(m&&cur()===s)play(m)},250)}
 function click(i){if(rev!=null||!running||result()||cpuTurn()||pending||(online&&cur().w!==(online.color==="white")))return;const s=cur();
  if(ability){const d=drops(s).find(m=>(m.drop===ability||m.ab===ability)&&m.to===i);if(d)return act(d);ability=null}
  if(s.v==="checkers"){const next=options().find(m=>m.path[path.length]===i);
