@@ -19,6 +19,14 @@ let db = { players: {} };
 try { db = JSON.parse(fs.readFileSync(DATA, "utf8")); } catch (e) { /* first run */ }
 const save = () => fs.writeFileSync(DATA, JSON.stringify(db));
 
+// Passwords are stored as salt:hash (scrypt). The server never keeps the password itself.
+const hashPw = (pw, salt = crypto.randomBytes(16).toString("hex")) => salt + ":" + crypto.scryptSync(pw, salt, 64).toString("hex");
+const checkPw = (pw, stored) => {
+  const a = Buffer.from(hashPw(pw, stored.split(":")[0])), b = Buffer.from(stored);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+};
+const attempts = {};   // wrong-password counter per name: { count, until }
+
 const queue = [];            // { id, v, t, joined }
 let challenges = [];         // { id, from, to, v, t, created } direct challenges, expire after 60 s
 const CHAL_TTL = 60000;
@@ -129,9 +137,9 @@ function viewFor(g, side) {
 }
 
 function stateFor(p) {
-  if (queue.some(q => q.id === p.id)) return { status: "queued", me: { name: p.name, elo: p.elo }, incoming: incomingFor(p), outgoing: outgoingFor(p) };
+  if (queue.some(q => q.id === p.id)) return { status: "queued", me: { name: p.name, elo: p.elo, hasPassword: !!p.pass }, incoming: incomingFor(p), outgoing: outgoingFor(p) };
   const gid = playerGame[p.id];
-  if (!gid) return { status: "idle", me: { name: p.name, elo: p.elo }, incoming: incomingFor(p), outgoing: outgoingFor(p) };
+  if (!gid) return { status: "idle", me: { name: p.name, elo: p.elo, hasPassword: !!p.pass }, incoming: incomingFor(p), outgoing: outgoingFor(p) };
   const g = games[gid];
   tickGame(g);
   const side = g.white === p.id ? "w" : "b";
@@ -140,7 +148,7 @@ function stateFor(p) {
   return {
     status: g.over ? "over" : "playing",
     color: side === "w" ? "white" : "black",
-    me: { name: p.name, elo: p.elo },
+    me: { name: p.name, elo: p.elo, hasPassword: !!p.pass },
     opponent: { name: opp.name, elo: opp.elo },
     variant: g.v,
     time: g.t,
@@ -191,12 +199,28 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
-    if (route === "POST /api/register") {
-      const name = String(body.name || "").trim();
+    if (route === "POST /api/register" || route === "POST /api/auth") {
+      const name = String(body.name || "").trim(), pw = String(body.password || "");
       if (!/^[A-Za-z0-9 _-]{2,16}$/.test(name)) return send(res, 400, { error: "Name: 2-16 letters, numbers, spaces, _ or -." });
-      if (Object.values(db.players).some(x => x.name.toLowerCase() === name.toLowerCase())) return send(res, 400, { error: "That name is taken." });
+      const key = name.toLowerCase();
+      const existing = Object.values(db.players).find(x => x.name.toLowerCase() === key);
+      if (existing) {
+        const lock = attempts[key];
+        if (lock && lock.until > Date.now()) return send(res, 429, { error: "Too many wrong passwords. Wait a few minutes." });
+        if (!existing.pass) return send(res, 403, { error: "This account has no password yet. Open the site on the device you first used and set one." });
+        if (!checkPw(pw, existing.pass)) {
+          const a = attempts[key] || { count: 0, until: 0 };
+          a.count++;
+          if (a.count >= 5) { a.until = Date.now() + 5 * 60000; a.count = 0; }
+          attempts[key] = a;
+          return send(res, 401, { error: "Wrong name or password." });
+        }
+        delete attempts[key];
+        return send(res, 200, { token: existing.token, name: existing.name, elo: existing.elo });
+      }
+      if (pw.length < 6) return send(res, 400, { error: "Password must be at least 6 characters." });
       const id = crypto.randomUUID(), token = crypto.randomBytes(24).toString("hex");
-      db.players[id] = { id, name, token, elo: 1200, wins: 0, losses: 0, draws: 0 };
+      db.players[id] = { id, name, token, pass: hashPw(pw), elo: 1200, wins: 0, losses: 0, draws: 0 };
       save();
       return send(res, 200, { token, name, elo: 1200 });
     }
@@ -207,7 +231,14 @@ const server = http.createServer(async (req, res) => {
     }
     if (!p) return send(res, 401, { error: "Not signed in." });
 
-    if (route === "GET /api/me") return send(res, 200, { name: p.name, elo: p.elo, wins: p.wins, losses: p.losses, draws: p.draws });
+    if (route === "POST /api/set-password") {
+      const pw = String(body.password || "");
+      if (pw.length < 6) return send(res, 400, { error: "Password must be at least 6 characters." });
+      p.pass = hashPw(pw);
+      save();
+      return send(res, 200, { ok: true });
+    }
+    if (route === "GET /api/me") return send(res, 200, { name: p.name, elo: p.elo, wins: p.wins, losses: p.losses, draws: p.draws, hasPassword: !!p.pass });
     if (route === "GET /api/state") return send(res, 200, stateFor(p));
 
     if (route === "POST /api/queue") {
