@@ -13,7 +13,7 @@ const PORT = process.env.PORT || 3000;
 const DATA = process.env.DATA_FILE || path.join(__dirname, "data.json");
 const K = 8;                 // Elo change per ranked game (win +K, loss -K, draw 0)
 const TIMES = [60, 180, 600, 900, 1800]; // allowed time controls, in seconds per side
-const VARIANTS = ["chess", "abilities"];
+const VARIANTS = ["chess", "abilities", "double"];   // online modes (checkers stays offline)
 
 let db = { players: {} };
 try { db = JSON.parse(fs.readFileSync(DATA, "utf8")); } catch (e) { /* first run */ }
