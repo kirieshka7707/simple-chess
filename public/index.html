@@ -74,6 +74,7 @@ li span{display:inline-block;width:75px}
 <input id="rank-name" placeholder="Your name" maxlength="16"><input id="rank-pass" type="password" placeholder="Password (6+ characters)" maxlength="64"><button class="btn" id="rank-logout" hidden>Sign out</button>
 <div class="row"><button class="btn" id="rank-play">Play ranked</button><button class="btn" id="rank-cancel" hidden>Cancel search</button><button class="btn" id="rank-resign" hidden>Resign</button><button class="btn" id="rank-review" hidden>Review game</button></div>
 <small id="rank-status"></small><div id="challenge-box"></div><input id="chal-name" placeholder="Challenge a player by name" maxlength="16"><button class="btn" id="chal-send">Send challenge</button></section>
+<section id="friends" hidden><strong>Friends</strong><div class="row"><input id="friend-name" placeholder="Add friend by name" maxlength="16"><button class="btn" id="friend-add">Add friend</button></div><small id="friend-status"></small><div id="friend-requests"></div><div id="friend-list"></div></section>
 <section id="review" hidden><strong>Game review</strong><small id="review-status"></small><div class="row"><button class="btn" id="rev-prev">◀</button><button class="btn" id="rev-next">▶</button><button class="btn" id="rev-exit">Exit review</button></div><ol id="review-moves"></ol></section>
 <ol id="moves"></ol>
 </aside>
@@ -391,7 +392,7 @@ async function sync(){
  const r=await api("GET","/api/state");
  if(r.code===401){tok="";localStorage.removeItem("sc-token");rankedActive=false;accountUI(null);return rankMsg("Your session expired. Enter your name to play again.")}
  const d=r.data;
- accountUI(d.me);if(d.status==="idle"){online=null;renderChallenges(d);showRank(true,false,false);return rankMsg(`Signed in as ${d.me.name} (${d.me.elo} Elo). Press Play ranked.`)}
+ accountUI(d.me);renderSocial(d.social);if(d.status==="idle"){online=null;renderChallenges(d);showRank(true,false,false);return rankMsg(`Signed in as ${d.me.name} (${d.me.elo} Elo). Press Play ranked.`)}
  if(d.status==="queued"){online=null;renderChallenges(d);showRank(false,true,false);return rankMsg(`Searching for an opponent near ${d.me.elo} Elo with ${d.time/60} min per side…`)}
  const s=d.state,sig=JSON.stringify([s.b,s.w,s.extra,d.over]);
  if(sig!==lastSig){path=[];sel=-1;ability=null;pending=null;lastSig=sig}
@@ -498,7 +499,7 @@ async function respond(kind,id){const r=await api("POST","/api/challenge"+(kind=
  if(kind==="accept"){rankedActive=true;lastSig="";await sync()}else await watch()}
 // Checks for challenges while you're not in a ranked game.
 async function watch(){if(!tok)return;const r=await api("GET","/api/state");if(r.code!==200)return;const d=r.data;
- accountUI(d.me);if(d.status==="playing"&&!rankedActive){rankedActive=true;lastSig="";return sync()}
+ accountUI(d.me);renderSocial(d.social);if(d.status==="playing"&&!rankedActive){rankedActive=true;lastSig="";return sync()}
  if(d.status!=="playing")renderChallenges(d)}
 $("chal-send").onclick=async()=>{if(!tok)return rankMsg("Sign in first (press Play ranked once to set your name).");
  const name=$("chal-name").value.trim();if(!name)return rankMsg("Type a player's name.");
@@ -512,10 +513,34 @@ let myHasPw=true;
 function accountUI(me){const out=!tok;
  $("rank-name").hidden=!out;
  $("rank-pass").hidden=!(out||(me&&me.hasPassword===false));
- $("rank-logout").hidden=out;
+ $("rank-logout").hidden=out;$("friends").hidden=out;if(out){$("friend-list").innerHTML="";$("friend-requests").innerHTML=""}
  $("rank-play").textContent=me&&!out&&me.hasPassword===false?"Set password":"Play ranked";
  myHasPw=!!(me&&me.hasPassword);
  if(!out&&me&&me.hasPassword===false)rankMsg("This account has no password yet. Enter one below and press Set password.")}
+// Friends list: status, challenge without typing a name, remove, and incoming requests.
+function renderSocial(s){if(!s||!tok)return;
+ const reqBox=$("friend-requests"),listBox=$("friend-list");reqBox.innerHTML="";listBox.innerHTML="";
+ const btn=(label,fn,disabled)=>{const b=document.createElement("button");b.className="btn";b.textContent=label;b.disabled=!!disabled;b.onclick=fn;return b};
+ for(const r of s.requests||[]){const row=document.createElement("div");
+  row.innerHTML=`<small><b>${r.from}</b> wants to be your friend</small>`;
+  row.append(btn("Accept",()=>friendAction("/api/friends/accept",{id:r.id},`You and ${r.from} are now friends.`)),btn("Decline",()=>friendAction("/api/friends/decline",{id:r.id})));reqBox.append(row)}
+ for(const f of s.friends||[]){const row=document.createElement("div");
+  row.innerHTML=`<small><b>${f.name}</b> (${f.elo}) · ${f.status}</small>`;
+  row.append(btn("Challenge",()=>challengeFriend(f)),btn("Remove",()=>friendAction("/api/friends/remove",{id:f.id},`Removed ${f.name} from friends.`)));listBox.append(row)}
+ $("friends").hidden=false}
+async function friendAction(path,body,msg){const r=await api("POST",path,body);
+ if(r.code!==200)return($("friend-status").textContent=r.data.error);
+ $("friend-status").textContent=msg||"";renderSocial(r.data.social)}
+async function challengeFriend(f){const v=$("variant").value,variant=v==="chess"||v==="abilities"?v:"chess",time=+$("time").value;
+ if(!time)return($("friend-status").textContent="Pick a time control first.");
+ const r=await api("POST","/api/challenge",{toId:f.id,variant,time});
+ $("friend-status").textContent=r.code===200?`Challenge sent to ${f.name}.`:r.data.error;
+ if(r.code===200)await watch()}
+$("friend-add").onclick=async()=>{if(!tok)return($("friend-status").textContent="Sign in first.");
+ const name=$("friend-name").value.trim();if(!name)return($("friend-status").textContent="Type a player's name.");
+ const r=await api("POST","/api/friends/request",{name});
+ if(r.code!==200)return($("friend-status").textContent=r.data.error);
+ $("friend-name").value="";$("friend-status").textContent=`Friend request sent to ${name}.`;renderSocial(r.data.social)};
 $("rank-logout").onclick=()=>{tok="";localStorage.removeItem("sc-token");rankedActive=false;online=null;accountUI(null);rankMsg("Signed out.")};
 accountUI(null);
 setInterval(()=>rankedActive?sync():watch(),1000);
