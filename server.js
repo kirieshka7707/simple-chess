@@ -6,6 +6,9 @@ const path = require("path");
 const crypto = require("crypto");
 const E = require("./engine.js");
 
+// Square name for UCI notation: index 0 is a8, index 63 is h1.
+const sqName = i => "abcdefgh"[i % 8] + (8 - (i >> 3));
+
 const PORT = process.env.PORT || 3000;
 const DATA = process.env.DATA_FILE || path.join(__dirname, "data.json");
 const K = 8;                 // Elo change per ranked game (win +K, loss -K, draw 0)
@@ -50,7 +53,7 @@ function startGame(x, y, v, t) {
   const id = crypto.randomUUID();
   const state = E.start(v);
   const ms = t * 1000;
-  const g = { id, v, t, white, black, state, keys: [E.key(state)], clock: { w: ms, b: ms }, last: Date.now(), over: null, eloChange: null };
+  const g = { id, v, t, white, black, state, keys: [E.key(state)], clock: { w: ms, b: ms }, last: Date.now(), over: null, eloChange: null, moves: [], reviewable: v === "chess" };
   games[id] = g;
   playerGame[white] = id; playerGame[black] = id;
 }
@@ -100,6 +103,7 @@ function doMove(g, playerId, mv) {
   const m = E.legal(g.state).find(x => same(x, mv));
   if (!m) return "That move is not legal.";
   g.state = E.apply(g.state, m);
+  if (g.reviewable) g.moves.push(sqName(m.from) + sqName(m.to) + (m.promo || ""));
   g.keys.push(E.key(g.state));
   g.last = Date.now();
   const o = outcome(g);
@@ -135,6 +139,7 @@ function stateFor(p) {
     clocks: g.clock,
     lastMove,
     over: g.over,
+    moves: g.over && g.reviewable ? g.moves : null,
     eloChange: g.over ? g.eloChange[p.id] : 0,
   };
 }
@@ -158,6 +163,14 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   const route = req.method + " " + url.pathname;
   const p = auth(req);
+  // Serves the Stockfish engine files (.js and .wasm) from the public folder.
+  if (req.method === "GET" && !url.pathname.startsWith("/api/")) {
+    const name = path.basename(url.pathname), file = path.join(__dirname, "public", name);
+    if (/\.(js|wasm)$/.test(name) && fs.existsSync(file)) {
+      res.writeHead(200, { "Content-Type": name.endsWith(".wasm") ? "application/wasm" : "application/javascript" });
+      return res.end(fs.readFileSync(file));
+    }
+  }
   if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
     try {
       const html = fs.readFileSync(path.join(__dirname, "public", "index.html"));
