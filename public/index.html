@@ -413,7 +413,7 @@ $("rank-play").onclick=async()=>{
  else if(!myHasPw){const r=await api("POST","/api/set-password",{password:$("rank-pass").value});
   if(r.code!==200)return rankMsg(r.data.error);
   $("rank-pass").value="";accountUI({hasPassword:true});rankMsg("Password set. You can now sign in from any device.");return}
- const v=$("variant").value,ranked=v==="chess"||v==="abilities"?v:"chess",time=+$("time").value;
+ const v=$("variant").value,ranked=["chess","abilities","double"].includes(v)?v:"chess",time=+$("time").value;
  if(!time)return rankMsg("Ranked games need a clock. Pick a time control first.");
  rankedActive=true;const r=await api("POST","/api/queue",{variant:ranked,time});if(r.code!==200)return rankMsg(r.data.error);
  if(ranked!==v)rankMsg("Ranked games are Chess or Abilities chess. Starting standard chess.");
@@ -503,7 +503,7 @@ async function watch(){if(!tok)return;const r=await api("GET","/api/state");if(r
  if(d.status!=="playing")renderChallenges(d)}
 $("chal-send").onclick=async()=>{if(!tok)return rankMsg("Sign in first (press Play ranked once to set your name).");
  const name=$("chal-name").value.trim();if(!name)return rankMsg("Type a player's name.");
- const v=$("variant").value,variant=v==="chess"||v==="abilities"?v:"chess",time=+$("time").value;
+ const v=$("variant").value,variant=["chess","abilities","double"].includes(v)?v:"chess",time=+$("time").value;
  if(!time)return rankMsg("Pick a time control first.");
  const r=await api("POST","/api/challenge",{name,variant,time});
  if(r.code!==200)return rankMsg(r.data.error);
@@ -512,8 +512,8 @@ $("chal-send").onclick=async()=>{if(!tok)return rankMsg("Sign in first (press Pl
 let myHasPw=true;
 function accountUI(me){const out=!tok;
  // Signed-in players only get Chess and Abilities chess, so online games can't mix in other modes.
- if(!out&&["double","checkers"].includes($("variant").value)){$("variant").value="chess";idle()}
- [...($("variant").options||[])].forEach(o=>{if(o.value==="double"||o.value==="checkers")o.disabled=!out});
+ if(!out&&$("variant").value==="checkers"){$("variant").value="chess";idle()}
+ [...($("variant").options||[])].forEach(o=>{if(o.value==="checkers")o.disabled=!out});
  $("rank-name").hidden=!out;
  $("rank-pass").hidden=!(out||(me&&me.hasPassword===false));
  $("rank-logout").hidden=out;$("friends").hidden=out;if(out){$("friend-list").innerHTML="";$("friend-requests").innerHTML=""}
@@ -534,7 +534,7 @@ function renderSocial(s){if(!s||!tok)return;
 async function friendAction(path,body,msg){const r=await api("POST",path,body);
  if(r.code!==200)return($("friend-status").textContent=r.data.error);
  $("friend-status").textContent=msg||"";renderSocial(r.data.social)}
-async function challengeFriend(f){const v=$("variant").value,variant=v==="chess"||v==="abilities"?v:"chess",time=+$("time").value;
+async function challengeFriend(f){const v=$("variant").value,variant=["chess","abilities","double"].includes(v)?v:"chess",time=+$("time").value;
  if(!time)return($("friend-status").textContent="Pick a time control first.");
  const r=await api("POST","/api/challenge",{toId:f.id,variant,time});
  $("friend-status").textContent=r.code===200?`Challenge sent to ${f.name}.`:r.data.error;
