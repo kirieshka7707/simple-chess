@@ -19,7 +19,9 @@ let db = { players: {} };
 try { db = JSON.parse(fs.readFileSync(DATA, "utf8")); } catch (e) { /* first run */ }
 const save = () => fs.writeFileSync(DATA, JSON.stringify(db));
 
-const queue = [];            // { id, v, joined }
+const queue = [];            // { id, v, t, joined }
+let challenges = [];         // { id, from, to, v, t, created } direct challenges, expire after 60 s
+const CHAL_TTL = 60000;
 const games = {};            // gameId -> game
 const playerGame = {};       // playerId -> gameId
 
@@ -48,12 +50,12 @@ function matchmake() {
     }
 }
 
-function startGame(x, y, v, t) {
+function startGame(x, y, v, t, ranked = true) {
   const [white, black] = Math.random() < 0.5 ? [x, y] : [y, x];
   const id = crypto.randomUUID();
   const state = E.start(v);
   const ms = t * 1000;
-  const g = { id, v, t, white, black, state, keys: [E.key(state)], clock: { w: ms, b: ms }, last: Date.now(), over: null, eloChange: null, moves: [], reviewable: v === "chess" };
+  const g = { id, v, t, white, black, state, keys: [E.key(state)], clock: { w: ms, b: ms }, last: Date.now(), over: null, eloChange: null, moves: [], reviewable: v === "chess", ranked };
   games[id] = g;
   playerGame[white] = id; playerGame[black] = id;
 }
@@ -80,6 +82,7 @@ function outcome(g) {
 function finish(g, winner, reason) {
   if (g.over) return;
   g.over = { winner, reason };
+  if (!g.ranked) { g.eloChange = { [g.white]: 0, [g.black]: 0 }; save(); return; } // friendly games are unrated
   const w = db.players[g.white], b = db.players[g.black];
   const dw = winner === "w" ? K : winner === "b" ? -K : 0;
   const db_ = winner === "b" ? K : winner === "w" ? -K : 0;
@@ -111,6 +114,12 @@ function doMove(g, playerId, mv) {
   return null;
 }
 
+// Direct challenges.
+const liveChallenges = () => { const now = Date.now(); challenges = challenges.filter(c => now - c.created < CHAL_TTL); return challenges; };
+const busy = id => queue.some(q => q.id === id) || (!!playerGame[id] && !games[playerGame[id]].over);
+const incomingFor = p => liveChallenges().filter(c => c.to === p.id).map(c => ({ id: c.id, from: db.players[c.from].name, elo: db.players[c.from].elo, variant: c.v, time: c.t }));
+const outgoingFor = p => { const c = liveChallenges().find(c => c.from === p.id); return c ? { to: db.players[c.to].name, variant: c.v, time: c.t } : null; };
+
 // What one player may see: their own vanished pieces only. Opponent ghosts keep their
 // slot in the array (so move indices still match) but reveal nothing.
 function viewFor(g, side) {
@@ -120,9 +129,9 @@ function viewFor(g, side) {
 }
 
 function stateFor(p) {
-  if (queue.some(q => q.id === p.id)) return { status: "queued", me: { name: p.name, elo: p.elo } };
+  if (queue.some(q => q.id === p.id)) return { status: "queued", me: { name: p.name, elo: p.elo }, incoming: incomingFor(p), outgoing: outgoingFor(p) };
   const gid = playerGame[p.id];
-  if (!gid) return { status: "idle", me: { name: p.name, elo: p.elo } };
+  if (!gid) return { status: "idle", me: { name: p.name, elo: p.elo }, incoming: incomingFor(p), outgoing: outgoingFor(p) };
   const g = games[gid];
   tickGame(g);
   const side = g.white === p.id ? "w" : "b";
@@ -139,6 +148,8 @@ function stateFor(p) {
     clocks: g.clock,
     lastMove,
     over: g.over,
+    incoming: g.over ? incomingFor(p) : [],
+    outgoing: g.over ? outgoingFor(p) : null,
     moves: g.over && g.reviewable ? g.moves : null,
     eloChange: g.over ? g.eloChange[p.id] : 0,
   };
@@ -183,6 +194,7 @@ const server = http.createServer(async (req, res) => {
     if (route === "POST /api/register") {
       const name = String(body.name || "").trim();
       if (!/^[A-Za-z0-9 _-]{2,16}$/.test(name)) return send(res, 400, { error: "Name: 2-16 letters, numbers, spaces, _ or -." });
+      if (Object.values(db.players).some(x => x.name.toLowerCase() === name.toLowerCase())) return send(res, 400, { error: "That name is taken." });
       const id = crypto.randomUUID(), token = crypto.randomBytes(24).toString("hex");
       db.players[id] = { id, name, token, elo: 1200, wins: 0, losses: 0, draws: 0 };
       save();
@@ -207,6 +219,34 @@ const server = http.createServer(async (req, res) => {
       if (!queue.some(q => q.id === p.id)) queue.push({ id: p.id, v, t, joined: Date.now() });
       delete playerGame[p.id];
       matchmake();
+      return send(res, 200, stateFor(p));
+    }
+    if (route === "POST /api/challenge") {
+      const target = Object.values(db.players).find(x => x.name.toLowerCase() === String(body.name || "").trim().toLowerCase());
+      if (!target) return send(res, 404, { error: "No player with that name." });
+      if (target.id === p.id) return send(res, 400, { error: "You can't challenge yourself." });
+      if (busy(target.id) || busy(p.id)) return send(res, 400, { error: "One of you is already in a game or searching." });
+      const t = Number(body.time) || 180;
+      if (!TIMES.includes(t)) return send(res, 400, { error: "Pick a time control." });
+      const v = VARIANTS.includes(body.variant) ? body.variant : "chess";
+      challenges = challenges.filter(c => c.from !== p.id);
+      challenges.push({ id: crypto.randomUUID(), from: p.id, to: target.id, v, t, created: Date.now() });
+      return send(res, 200, stateFor(p));
+    }
+    if (route === "POST /api/challenge/accept") {
+      const c = liveChallenges().find(x => x.id === body.id && x.to === p.id);
+      if (!c) return send(res, 404, { error: "That challenge has expired." });
+      if (busy(c.from) || busy(p.id)) return send(res, 400, { error: "One of you is busy now." });
+      challenges = challenges.filter(x => x.id !== c.id && x.from !== c.from && x.from !== p.id && x.to !== p.id);
+      startGame(c.from, c.to, c.v, c.t, false);
+      return send(res, 200, stateFor(p));
+    }
+    if (route === "POST /api/challenge/decline") {
+      challenges = challenges.filter(x => x.id !== body.id);
+      return send(res, 200, stateFor(p));
+    }
+    if (route === "POST /api/challenge/cancel") {
+      challenges = challenges.filter(x => x.from !== p.id);
       return send(res, 200, stateFor(p));
     }
     if (route === "POST /api/leave") {
