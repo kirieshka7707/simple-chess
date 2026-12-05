@@ -73,7 +73,7 @@ li span{display:inline-block;width:75px}
 <section id="ranked"><strong>Ranked online</strong>
 <input id="rank-name" placeholder="Your name" maxlength="16">
 <div class="row"><button class="btn" id="rank-play">Play ranked</button><button class="btn" id="rank-cancel" hidden>Cancel search</button><button class="btn" id="rank-resign" hidden>Resign</button><button class="btn" id="rank-review" hidden>Review game</button></div>
-<small id="rank-status"></small></section>
+<small id="rank-status"></small><div id="challenge-box"></div><input id="chal-name" placeholder="Challenge a player by name" maxlength="16"><button class="btn" id="chal-send">Send challenge</button></section>
 <section id="review" hidden><strong>Game review</strong><small id="review-status"></small><div class="row"><button class="btn" id="rev-prev">◀</button><button class="btn" id="rev-next">▶</button><button class="btn" id="rev-exit">Exit review</button></div><ol id="review-moves"></ol></section>
 <ol id="moves"></ol>
 </aside>
@@ -355,8 +355,8 @@ async function sync(){
  const r=await api("GET","/api/state");
  if(r.code===401){tok="";localStorage.removeItem("sc-token");rankedActive=false;$("rank-name").hidden=false;return rankMsg("Your session expired. Enter your name to play again.")}
  const d=r.data;
- if(d.status==="idle"){online=null;showRank(true,false,false);return rankMsg(`Signed in as ${d.me.name} (${d.me.elo} Elo). Press Play ranked.`)}
- if(d.status==="queued"){online=null;showRank(false,true,false);return rankMsg(`Searching for an opponent near ${d.me.elo} Elo with ${d.time/60} min per side…`)}
+ if(d.status==="idle"){online=null;renderChallenges(d);showRank(true,false,false);return rankMsg(`Signed in as ${d.me.name} (${d.me.elo} Elo). Press Play ranked.`)}
+ if(d.status==="queued"){online=null;renderChallenges(d);showRank(false,true,false);return rankMsg(`Searching for an opponent near ${d.me.elo} Elo with ${d.time/60} min per side…`)}
  const s=d.state,sig=JSON.stringify([s.b,s.w,s.extra,d.over]);
  if(sig!==lastSig){path=[];sel=-1;ability=null;pending=null;lastSig=sig}
  online={color:d.color,moves:d.moves||null,endText:d.over?`${endText(d.over)} · Elo ${d.eloChange>0?"+":""}${d.eloChange} (now ${d.me.elo})`:null};
@@ -364,7 +364,7 @@ async function sync(){
  left={...hist[0].left};since=performance.now();flag=null;running=true;flipped=d.color==="black";
  const locked=["variant","time","side","mode"].map($);
  if(!d.over){locked.forEach(e=>e.disabled=true);$("variant").value=s.v;$("time").value=String(d.time);$("side").value=d.color==="white"?"w":"b";$("mode").value="cpu";$("start").disabled=true;$("undo").disabled=true;showRank(false,false,true);$("rank-review").hidden=true}
- else{rankedActive=false;locked.forEach(e=>e.disabled=false);$("start").disabled=false;$("undo").disabled=false;showRank(true,false,false);$("rank-review").hidden=!d.moves}
+ else{rankedActive=false;renderChallenges(d);locked.forEach(e=>e.disabled=false);$("start").disabled=false;$("undo").disabled=false;showRank(true,false,false);$("rank-review").hidden=!d.moves}
  rankMsg(`${d.me.name} (${d.me.elo}) vs ${d.opponent.name} (${d.opponent.elo})${d.over?" · game over":""}`);
  render();
 }
@@ -443,8 +443,31 @@ $("rank-review").onclick=async()=>{const uci=online?(online.moves||null):localMo
 $("rev-prev").onclick=()=>{if(rev!=null&&rev>0){rev--;render()}};
 $("rev-next").onclick=()=>{if(rev!=null&&rev<hist.length-1){rev++;render()}};
 $("rev-exit").onclick=()=>{rev=null;$("review").hidden=true;$("rank-review").disabled=false;render()};
+// ---- Direct challenges ----
+function renderChallenges(d){const box=$("challenge-box");box.innerHTML="";
+ const btn=(label,fn)=>{const b=document.createElement("button");b.className="btn";b.textContent=label;b.onclick=fn;return b};
+ for(const c of d.incoming||[]){const row=document.createElement("div");
+  row.innerHTML=`<small><b>${c.from}</b> (${c.elo}) challenges you · ${c.variant} · ${c.time/60} min · unrated</small>`;
+  row.append(btn("Accept",()=>respond("accept",c.id)),btn("Decline",()=>respond("decline",c.id)));box.append(row)}
+ if(d.outgoing){const row=document.createElement("div");
+  row.innerHTML=`<small>Waiting for <b>${d.outgoing.to}</b> to respond…</small>`;
+  row.append(btn("Cancel",()=>respond("cancel",null)));box.append(row)}}
+async function respond(kind,id){const r=await api("POST","/api/challenge"+(kind==="cancel"?"/cancel":"/"+kind),{id});
+ if(r.code!==200)return rankMsg(r.data.error);
+ if(kind==="accept"){rankedActive=true;lastSig="";await sync()}else await watch()}
+// Checks for challenges while you're not in a ranked game.
+async function watch(){if(!tok)return;const r=await api("GET","/api/state");if(r.code!==200)return;const d=r.data;
+ if(d.status==="playing"&&!rankedActive){rankedActive=true;lastSig="";return sync()}
+ if(d.status!=="playing")renderChallenges(d)}
+$("chal-send").onclick=async()=>{if(!tok)return rankMsg("Sign in first (press Play ranked once to set your name).");
+ const name=$("chal-name").value.trim();if(!name)return rankMsg("Type a player's name.");
+ const v=$("variant").value,variant=v==="chess"||v==="abilities"?v:"chess",time=+$("time").value;
+ if(!time)return rankMsg("Pick a time control first.");
+ const r=await api("POST","/api/challenge",{name,variant,time});
+ if(r.code!==200)return rankMsg(r.data.error);
+ rankMsg(`Challenge sent to ${name}.`);await watch()};
 $("rank-name").hidden=!!tok;
-setInterval(sync,1000);
+setInterval(()=>rankedActive?sync():watch(),1000);
 if(tok)rankedActive=true;
 updateElo();
 idle();
