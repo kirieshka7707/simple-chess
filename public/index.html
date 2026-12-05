@@ -362,14 +362,15 @@ async function sync(){
  rankMsg(`${d.me.name} (${d.me.elo}) vs ${d.opponent.name} (${d.opponent.elo})${d.over?" · game over":""}`);
  render();
 }
-async function act(m){const r=await api("POST","/api/move",{move:{from:m.from,to:m.to,promo:m.promo,drop:m.drop,ab:m.ab,gi:m.gi}});if(r.code!==200)rankMsg(r.data.error||"Move refused.");await sync()}
+async function act(m){if(!online)return play(m);const r=await api("POST","/api/move",{move:{from:m.from,to:m.to,promo:m.promo,drop:m.drop,ab:m.ab,gi:m.gi}});if(r.code!==200)rankMsg(r.data.error||"Move refused.");await sync()}
 $("rank-play").onclick=async()=>{
  if(!tok){const r=await api("POST","/api/register",{name:$("rank-name").value.trim()});if(r.code!==200)return rankMsg(r.data.error);tok=r.data.token;localStorage.setItem("sc-token",tok);$("rank-name").hidden=true}
  const v=$("variant").value,ranked=v==="chess"||v==="abilities"?v:"chess",time=+$("time").value;
  if(!time)return rankMsg("Ranked games need a clock. Pick a time control first.");
  rankedActive=true;const r=await api("POST","/api/queue",{variant:ranked,time});if(r.code!==200)return rankMsg(r.data.error);
  if(ranked!==v)rankMsg("Ranked games are Chess or Abilities chess. Starting standard chess.");
- lastSig="";await sync()};$("rank-cancel").onclick=async()=>{await api("POST","/api/leave");rankedActive=false;online=null;$("start").disabled=false;$("undo").disabled=false;showRank(true,false,false);rankMsg("Search cancelled.")};
+ lastSig="";await sync()};
+$("rank-cancel").onclick=async()=>{await api("POST","/api/leave");rankedActive=false;online=null;$("start").disabled=false;$("undo").disabled=false;showRank(true,false,false);rankMsg("Search cancelled.")};
 $("rank-resign").onclick=async()=>{await api("POST","/api/resign");lastSig="";await sync()};
 $("rank-name").hidden=!!tok;
 setInterval(sync,1000);
