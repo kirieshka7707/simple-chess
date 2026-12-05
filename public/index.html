@@ -511,6 +511,9 @@ $("chal-send").onclick=async()=>{if(!tok)return rankMsg("Sign in first (press Pl
 // Shows the sign-in box, the password prompt, or the sign-out button, depending on the account.
 let myHasPw=true;
 function accountUI(me){const out=!tok;
+ // Signed-in players only get Chess and Abilities chess, so online games can't mix in other modes.
+ if(!out&&["double","checkers"].includes($("variant").value)){$("variant").value="chess";idle()}
+ [...($("variant").options||[])].forEach(o=>{if(o.value==="double"||o.value==="checkers")o.disabled=!out});
  $("rank-name").hidden=!out;
  $("rank-pass").hidden=!(out||(me&&me.hasPassword===false));
  $("rank-logout").hidden=out;$("friends").hidden=out;if(out){$("friend-list").innerHTML="";$("friend-requests").innerHTML=""}
