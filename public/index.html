@@ -1,0 +1,381 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Simple Chess</title>
+<style>
+/* Layout: board first, side panel wraps below on phones. Tournament-set greens. */
+:root{--bg:#eef1ec;--fg:#1c2520;--muted:#5c6a61;--panel:#fff;--line:#d3dad2;--accent:#2f6b4f;--light:#ecedd1;--dark:#739552;--hi:#f2d45c;--check:#d9534f;--wp:#fff;--bp:#16191a}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121714;--fg:#e7ece7;--muted:#98a69d;--panel:#1b221e;--line:#2d3731;--accent:#7fc4a0;--light:#ecedd1;--dark:#739552;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#121714;--fg:#e7ece7;--muted:#98a69d;--panel:#1b221e;--line:#2d3731;--accent:#7fc4a0;--light:#ecedd1;--dark:#739552;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding-block:20px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1{font:600 28px Georgia,serif;margin:0 0 14px}
+.wrap{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
+.play{flex:1 1 320px;max-width:560px;min-width:0;display:flex;flex-direction:column;gap:8px}
+.play.long{max-width:380px}
+.clock{display:flex;justify-content:space-between;align-items:center;padding:6px 14px;background:var(--panel);border:2px solid var(--line);border-radius:6px}
+.clock b{font:600 30px/1.3 ui-monospace,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+.clock.on{border-color:var(--accent);background:var(--accent);color:var(--bg)}
+.clock.low b{color:var(--check)}
+.clock.on.low{background:var(--check);border-color:var(--check);color:#fff}
+.clock.on.low b{color:#fff}
+#board{box-sizing:border-box;width:100%;aspect-ratio:8/var(--h,8);display:grid;grid-template:repeat(var(--h,8),1fr)/repeat(8,1fr);container-type:inline-size;border:3px solid #302e2b}
+.sq{border:0;padding:0;position:relative;background:var(--light);font:calc(76.8cqw / var(--n,8))/1 "Segoe UI Symbol","DejaVu Sans",serif;cursor:pointer;min-width:0;min-height:0}
+.sq.d{background:var(--dark)}
+.sq.last{box-shadow:inset 0 0 0 100px color-mix(in srgb,var(--hi) 45%,transparent)}
+.sq.sel{background:var(--hi)}
+.sq.chk{background:var(--check)}
+.sq.to::after{content:"";position:absolute;inset:37%;border-radius:50%;background:#0006}
+.sq.to.occ::after{inset:4%;background:none;border:calc(6.4cqw / var(--n,8)) solid #0006}
+.disc{display:grid;place-items:center;width:76%;aspect-ratio:1;margin:auto;border-radius:50%;font-size:.65em;box-shadow:0 2px 3px #0008}
+.disc.w{background:var(--wp);color:#16191a;text-shadow:none;border:1px solid #555}
+.disc.b{background:var(--bp);color:#fff;border:1px solid #888}
+.w{color:var(--wp);text-shadow:0 0 1px #000,0 0 1px #000,0 1px 2px #000}
+.b{color:var(--bp)}
+.sq:focus-visible{outline:3px solid var(--hi);outline-offset:-3px;z-index:1}
+aside{flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:12px}
+#status{font-size:18px;font-weight:600;min-height:27px}
+select,.btn{font:inherit;padding:8px 12px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--fg);cursor:pointer}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+section{display:flex;flex-direction:column;gap:8px}
+[hidden]{display:none!important}
+small{color:var(--muted)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.picked{background:var(--hi);color:#16191a}
+
+.pc{display:block;margin:auto;width:92%;height:92%;stroke-width:4;stroke-linejoin:round;stroke-linecap:round;pointer-events:none}
+.pc.w{fill:#fafafa;stroke:#454441}.pc.b{fill:#5a5856;stroke:#222120}
+.pc .cut{fill:none}.pc.w .dot{fill:#454441;stroke:none}.pc.b .dot{fill:#ecedd1;stroke:none}
+.sq i{position:absolute;font:600 calc(20cqw / var(--n,8))/1 system-ui,sans-serif;font-style:normal;color:#5f7d41;pointer-events:none}
+.sq.d i{color:#ecedd1}
+.sq i.rank{top:5%;left:6%}.sq i.file{bottom:4%;right:7%}
+img.pc{object-fit:contain}
+#promo .pc{width:40px;height:40px}
+#shop .btn{display:flex;align-items:center;gap:6px}#shop .pc{width:24px;height:24px;margin:0}
+ol{margin:0;padding:10px 10px 10px 42px;background:var(--panel);border:1px solid var(--line);height:240px;overflow:auto;font-variant-numeric:tabular-nums}
+li span{display:inline-block;width:75px}
+.sq.armed{box-shadow:inset 0 0 0 4px var(--accent)}.sq.mine::before{content:"";position:absolute;inset:34%;border-radius:50%;background:#b3261e;box-shadow:0 0 0 2px #fff8;z-index:0}.pc.ghost{opacity:.35}.pc .crown{fill:#f2c230;stroke:#7a5c00;stroke-width:2}input[type=range]{width:100%;accent-color:var(--accent)}#ranked{display:grid;gap:6px}#rank-name{width:100%}
+</style>
+<main>
+<h1>Simple Chess</h1>
+<div class="wrap">
+<div class="play"><div class="clock" id="top"><span></span><b></b></div><div id="board"></div><div class="clock" id="bottom"><span></span><b></b></div></div>
+<aside>
+<div id="status" aria-live="polite"></div>
+<div id="promo" class="row" hidden></div>
+<label>Game mode <select id="variant"><option value="chess">Regular chess</option><option value="abilities">Abilities chess</option><option value="checkers">Checkers</option><option value="double">Double Trouble</option></select></label>
+<small id="about"></small>
+<label>Time control <select id="time"><option value="60">Bullet · 1 min</option><option value="180" selected>Blitz · 3 min</option><option value="600">Rapid · 10 min</option><option value="900">Rapid · 15 min</option><option value="1800">Rapid · 30 min</option><option value="0">No clock</option></select></label>
+<label>Opponent <select id="mode"><option value="cpu">Computer</option><option value="two">Two players, same screen</option></select></label>
+<label>You play <select id="side"><option value="w">White</option><option value="b">Black</option></select></label>
+<label>Computer strength: <b id="eloVal">800</b> Elo <input id="elo" type="range" min="100" max="2500" step="100" value="800"></label>
+<small id="eloHint"></small>
+<div class="row"><button class="btn" id="start">Start</button><button class="btn" id="undo">Undo</button><button class="btn" id="flip">Flip board</button></div>
+<section id="abilities"><strong>Abilities</strong><div id="points"></div><div id="shop" class="row"></div><small id="hint"></small></section>
+<section id="ranked"><strong>Ranked online</strong>
+<input id="rank-name" placeholder="Your name" maxlength="16">
+<div class="row"><button class="btn" id="rank-play">Play ranked</button><button class="btn" id="rank-cancel" hidden>Cancel search</button><button class="btn" id="rank-resign" hidden>Resign</button></div>
+<small id="rank-status"></small></section>
+<ol id="moves"></ol>
+</aside>
+</div>
+</main>
+<script>
+//ENGINE
+const shade=i=>((i>>3)+i)&1; // 0 light, 1 dark
+const isW=p=>p!=="."&&p===p.toUpperCase();
+const double="rnbqkbnr"+"p".repeat(8)+".".repeat(96)+"P".repeat(8)+"RNBQKBNR"; // 8 wide, 16 long
+const checkers=[...Array(64)].map((_,i)=>shade(i)?i<24?"m":i>=40?"M":".":".").join("");
+const N=[[1,2],[2,1],[-1,2],[-2,1],[1,-2],[2,-1],[-1,-2],[-2,-1]],R=[[1,0],[-1,0],[0,1],[0,-1]],B=[[1,1],[1,-1],[-1,1],[-1,-1]],K=R.concat(B);
+const CAMEL=N.map(d=>d.map(v=>Math.abs(v)===2?v*1.5:v*2)); // 3 one way, 2 the other
+const leaps=s=>s.v==="double"?CAMEL:N;
+const CAMELA=[[1,3],[3,1],[-1,3],[-3,1],[1,-3],[3,-1],[-1,-3],[-3,-1]]; // abilities camel: 3 one way, 1 to the side
+const on=(h,r,f)=>r>=0&&r<h&&f>=0&&f<8;
+const COST={p:1,n:3,b:3,c:3,r:5,q:9}; // material points: what captures earn and what strikes cost
+const STRIKE={p:1,n:6,r:9,q:15}; // what strikes and reinforcements cost
+const ABIL={Q:4,G:6,N:5,M:4,X:8};             // ability prices
+const up=(s,c)=>s.w?c.toUpperCase():c;
+
+function start(v="chess"){const h=v==="double"?16:8;
+ const b=v==="double"?double:v==="checkers"?checkers:"rnbqkbnrpppppppp"+".".repeat(32)+"PPPPPPPPRNBQKBNR";
+ return{v,n:8,h,b:[...b],w:true,c:v==="chess"||v==="abilities"?"KQkq":"",ep:-1,half:0,pts:{w:0,b:0},ghost:[],qp:{w:-1,b:-1},mines:[],extra:null}}
+
+// Walks a line until it hits a piece. In Double Trouble a diagonal reflects off a side wall once.
+function ray(s,r,f,dy,dx,visit){let y=r,x=f,bounces=0;
+ for(;;){if(!on(s.h,y+dy,x+dx)){if(s.v!=="double"||!dy||!dx||bounces===1||y+dy<0||y+dy>=s.h)return;bounces++;dx=-dx}
+  y+=dy;x+=dx;const i=y*s.n+x,q=s.b[i];visit(i,q,bounces>0);if(q!==".")return}}
+function attacked(s,t,byW){const n=s.n,b=s.b,r=t/n|0,f=t%n,me=c=>byW?c.toUpperCase():c,is=(y,x,c)=>on(s.h,y,x)&&b[y*n+x]===me(c);
+ const pr=r+(byW?1:-1);if(is(pr,f-1,"p")||is(pr,f+1,"p"))return true;
+ if(leaps(s).some(([y,x])=>is(r+y,f+x,"n"))||CAMELA.some(([y,x])=>is(r+y,f+x,"c"))||K.some(([y,x])=>is(r+y,f+x,"k")))return true;
+ let hit=false;for(const [dirs,c] of [[R,"r"],[B,"b"]])for(const [y,x] of dirs){ray(s,r,f,y,x,(i,q)=>{if(q===me(c)||q===me("q"))hit=true});if(hit)return true}
+ return false}
+const inCheck=(s,w)=>s.v!=="checkers"&&attacked(s,s.b.indexOf(w?"K":"k"),!w);
+
+function pseudo(s){const out=[],b=s.b,w=s.w,n=s.n,h=s.h;
+ const add=(from,to,x={})=>out.push({from,to,...x});
+ for(let i=0;i<n*h;i++){const p=b[i];if(p==="."||isW(p)!==w)continue;const r=i/n|0,f=i%n,t=p.toLowerCase(),foe=q=>q!=="."&&isW(q)!==w;
+  // A pawn armed with the queen ability moves like a queen for that one move (handled by the else branch).
+  if(t==="p"&&s.qp[w?"w":"b"]!==i){const d=w?-1:1,y=r+d,pa=to=>{const row=to/n|0;if(row===0||row===h-1)for(const q of (s.v==="abilities"?"qrbnc":"qrbn"))add(i,to,{promo:q});else add(i,to)};
+   if(b[y*n+f]==="."){pa(y*n+f);if(r===(w?h-2:1)&&b[(y+d)*n+f]===".")add(i,(y+d)*n+f,{dbl:true})}
+   for(const x of [f-1,f+1])if(on(h,y,x)){const to=y*n+x;if(foe(b[to]))pa(to);else if(to===s.ep)add(i,to,{ep:true})}
+  }else if(t==="n"||t==="k"||t==="c"){for(const [dy,dx] of t==="n"?leaps(s):t==="c"?CAMELA:K){const y=r+dy,x=f+dx;if(on(h,y,x)&&(b[y*n+x]==="."||foe(b[y*n+x])))add(i,y*n+x)}
+   if(t==="k"&&s.c){const hh=w?56:0,rk=w?"R":"r";if(i===hh+4&&!attacked(s,i,!w)){
+     if(s.c.includes(w?"K":"k")&&b[hh+7]===rk&&b[hh+5]==="."&&b[hh+6]==="."&&!attacked(s,hh+5,!w))add(i,hh+6,{castle:[hh+7,hh+5]});
+     if(s.c.includes(w?"Q":"q")&&b[hh]===rk&&b[hh+1]==="."&&b[hh+2]==="."&&b[hh+3]==="."&&!attacked(s,hh+3,!w))add(i,hh+2,{castle:[hh,hh+3]})}}
+  }else{const seen=new Set();for(const [dy,dx] of t==="r"?R:t==="b"?B:K)ray(s,r,f,dy,dx,(to,q,bounced)=>{if(seen.has(to))return;
+    if(q==="."||foe(q)){add(i,to,bounced?{bounce:true}:{});seen.add(to)}})}}
+ return out}
+
+// Applies a move. Ability moves: ab "G"/"N" (piece vanishes), "Q" (pawn armed), "A" (vanished piece returns),
+// "M" (mine), "X" (extra move: the same side moves again).
+function apply(s,m){if(s.v==="checkers")return hop(s,m);
+ const me=s.w?"w":"b",b=s.b.slice(),pts={...s.pts},qp={...s.qp},ghost=s.ghost.map(g=>({...g})),mines=s.mines.map(x=>({...x}));
+ let c=s.c,ep=-1,reset=false;
+ for(const g of ghost)if(g.side===me)g.left--;   // the owner's moves count down the vanish timer
+ if(m.ab==="G"||m.ab==="N"){const kind=m.ab==="G"?"b":"n";pts[me]-=ABIL[m.ab];ghost.push({side:me,kind,sh:kind==="b"?shade(m.from):-1,left:15,from:m.from});b[m.from]="."}
+ else if(m.ab==="Q"){pts[me]-=ABIL.Q;qp[me]=m.from}
+ else if(m.ab==="A"){const g=ghost[m.gi];ghost.splice(m.gi,1);const q=b[m.to];if(q!==".")pts[me]+=COST[q.toLowerCase()];reset=q!==".";b[m.to]=up(s,g.kind)}
+ else if(m.ab==="M"){pts[me]-=ABIL.M;mines.push({i:m.to,side:me})}
+ else if(m.ab==="X"){pts[me]-=ABIL.X}   // buying it costs no turn: the next two moves are yours
+ else if(m.drop){pts[me]-=STRIKE[m.drop];reset=true;b[m.to]=up(s,m.drop)}
+ else{const p=b[m.from],victim=m.ep?"p":b[m.to]!=="."?b[m.to].toLowerCase():null;
+  if(victim){reset=true;if(s.v==="abilities")pts[me]+=COST[victim]}
+  if(p.toLowerCase()==="p")reset=true;
+  b[m.to]=m.promo?up(s,m.promo):((p.toLowerCase()==="p"&&(m.to/s.n|0)===(s.w?0:s.h-1))?up(s,"q"):p);
+  b[m.from]=".";
+  if(m.ep)b[m.to+(s.w?s.n:-s.n)]=".";
+  if(m.castle){b[m.castle[1]]=b[m.castle[0]];b[m.castle[0]]="."}
+  // A mine on the landing square destroys the arriving piece (kings are immune); its owner earns the points.
+  const mi=mines.findIndex(x=>x.i===m.to&&x.side!==me);
+  if(mi>=0&&b[m.to].toLowerCase()!=="k"){pts[mines[mi].side]+=COST[b[m.to].toLowerCase()];b[m.to]=".";mines.splice(mi,1);reset=true}
+  if(c)for(const [k,l] of [[60,"KQ"],[4,"kq"],[63,"K"],[56,"Q"],[7,"k"],[0,"q"]])if(m.from===k||m.to===k)for(const ch of l)c=c.replace(ch,"");
+  ep=m.dbl?(m.from+m.to)/2:-1}
+ if(m.ab!=="Q"&&m.ab!=="X")qp[me]=-1;              // an armed pawn gets exactly one move
+ for(let k=ghost.length-1;k>=0;k--){const g=ghost[k];
+  if(g.side===me&&g.left<=0){ghost.splice(k,1);const at=home(b,g.from,g.sh);if(at>=0)b[at]=up({w:g.side==="w"},g.kind)}}
+ const keep=m.ab==="X"||s.extra===me;   // a pending extra move keeps the turn for one more move
+ return{...s,b,pts,qp,ghost,mines,c,w:keep?s.w:!s.w,extra:m.ab==="X"?me:null,ep,half:reset?0:s.half+1}}
+// Nearest empty square of the given colour (sh<0 means any colour), used when a vanished piece returns on its own.
+const home=(b,from,sh)=>{for(let d=0;d<b.length;d++)for(const j of [from-d,from+d])if(j>=0&&j<b.length&&b[j]==="."&&(sh<0||shade(j)===sh))return j;return -1};
+
+// Checkers: captures are compulsory and a jump sequence must be finished.
+function checkerMoves(s){const b=s.b,steps=[],jumps=[];
+ for(let i=0;i<64;i++){const p=b[i];if(p==="."||isW(p)!==s.w)continue;const king=p.toLowerCase()==="k",dirs=king?B:B.filter(d=>d[0]===(s.w?-1:1));
+  const walk=(at,path,caps)=>{let more=false;for(const [dy,dx] of dirs){const r=at>>3,f=at&7;if(!on(8,r+2*dy,f+2*dx))continue;
+    const mid=(r+dy)*8+f+dx,to=(r+2*dy)*8+f+2*dx,q=b[mid];if(q==="."||isW(q)===s.w||caps.includes(mid)||b[to]!=="."&&to!==i)continue;
+    more=true;const np=[...path,to],nc=[...caps,mid];if(!king&&(to>>3)===(s.w?0:7))jumps.push({from:i,to,path:np,caps:nc});else walk(to,np,nc)}
+   if(!more&&caps.length)jumps.push({from:i,to:at,path,caps})};
+  walk(i,[],[]);
+  for(const [dy,dx] of dirs){const y=(i>>3)+dy,x=(i&7)+dx;if(on(8,y,x)&&b[y*8+x]===".")steps.push({from:i,to:y*8+x,path:[y*8+x],caps:[]})}}
+ return jumps.length?jumps:steps}
+function hop(s,m){const b=s.b.slice();let p=b[m.from];const man=p.toLowerCase()==="m";b[m.from]=".";for(const c of m.caps)b[c]=".";
+ if(man&&(m.to>>3)===(s.w?0:7))p=s.w?"K":"k";b[m.to]=p;
+ return{...s,b,w:!s.w,half:man||m.caps.length?0:s.half+1}}
+
+const safe=(s,ms)=>ms.filter(m=>!inCheck(apply(s,m),s.w));
+const normal=s=>s.v==="checkers"?checkerMoves(s):safe(s,pseudo(s)).filter(m=>s.qp[s.w?"w":"b"]!==m.from||!inCheck(apply(s,m),!s.w)); // an armed pawn cannot give check
+// Ability moves in Abilities chess. Drops are strikes and reinforcements; the rest are ability moves.
+function drops(s){if(s.v!=="abilities")return[];const out=[],me=s.w?"w":"b",have=s.pts[me],mined=j=>s.mines.some(x=>x.i===j);
+ for(const t of "pnrq"){if(have<STRIKE[t])continue;
+  s.b.forEach((q,to)=>{if(t==="p"?q==="."&&to>>3===(s.w?6:1)&&!mined(to):q!=="."&&isW(q)!==s.w&&q.toLowerCase()!=="k")out.push({drop:t,to})})}
+ if(have>=ABIL.Q)s.b.forEach((q,i)=>{if(q!=="."&&isW(q)===s.w&&q.toLowerCase()==="p")out.push({ab:"Q",from:i,to:i})});
+ if(have>=ABIL.G)s.b.forEach((q,i)=>{if(q!=="."&&isW(q)===s.w&&q.toLowerCase()==="b")out.push({ab:"G",from:i,to:i})});
+ if(have>=ABIL.N)s.b.forEach((q,i)=>{if(q!=="."&&isW(q)===s.w&&q.toLowerCase()==="n")out.push({ab:"N",from:i,to:i})});
+ if(have>=ABIL.M)for(let j=0;j<s.b.length;j++)if(s.b[j]==="."&&!mined(j)&&(s.w?j>>3<4:j>>3>3))out.push({ab:"M",to:j});
+ if(have>=ABIL.X)out.push({ab:"X",to:-1});
+ s.ghost.forEach((g,gi)=>{if(g.side!==me||g.hidden)return;
+  for(let j=0;j<s.b.length;j++){if(g.sh>=0&&shade(j)!==g.sh)continue;const q=s.b[j];
+   if(q==="."){if(!mined(j))out.push({ab:"A",to:j,gi})}
+   else if(isW(q)!==s.w&&!"qk".includes(q.toLowerCase()))out.push({ab:"A",to:j,gi})}});
+ return safe(s,out)}
+const legal=s=>normal(s).concat(drops(s));
+const key=s=>s.b.join("")+s.w+s.c+s.pts.w+","+s.pts.b+JSON.stringify(s.ghost)+JSON.stringify(s.qp)+JSON.stringify(s.mines)+s.extra+(legal(s).find(m=>m.ep)?s.ep:"");
+const V={p:100,n:320,b:330,c:320,r:500,q:900,k:0},CV={m:100,k:180};
+function score(s){let v=0;const n=s.n,h=s.h,mid=(n-1)/2,midr=(h-1)/2,ck=s.v==="checkers";
+ s.b.forEach((p,i)=>{if(p===".")return;const t=p.toLowerCase(),r=i/n|0,f=i%n,adv=isW(p)?h-1-r:r;let x=(ck?CV:V)[t];
+  const centre=n-1-Math.abs(r-midr)*(n-1)/(h-1)-Math.abs(f-mid);
+  if(ck){if(t==="m")x+=adv*4+(adv===0?10:0)}else{if(t!=="k"&&t!=="r")x+=centre*(t==="q"?1:5);if(t==="p")x+=(adv-1)*6}
+  v+=isW(p)?x:-x});
+  // Vanished pieces are hidden information, so the evaluation ignores them.
+ v+=(s.pts.w-s.pts.b)*60;return s.w?v:-v}
+const taken=(s,m)=>s.v==="checkers"?m.caps.length:(m.ab?(m.ab==="A"&&s.b[m.to]!=="."):(s.b[m.to]!=="."||m.promo));
+function search(s,d,a,b){const q=d<=0,ck=s.v==="checkers";let ms;
+ if(q){ms=ck?normal(s):null;if(!ck||!ms.length||!ms[0].caps.length){const v=score(s);if(v>=b||d<(s.v==="double"?-2:-3))return v;a=Math.max(a,v)}}
+ ms=ms||normal(s);if(!ms.length&&!drops(s).length)return inCheck(s,s.w)?-100000-d:0;
+ if(q)ms=ms.filter(m=>taken(s,m));
+ if(!ck)ms.sort((x,y)=>(V[s.b[y.to].toLowerCase()]||0)-(V[s.b[x.to].toLowerCase()]||0));
+ for(const m of ms){const v=-search(apply(s,m),d-1,-b,-a);if(v>=b)return v;if(v>a)a=v}return a}
+
+// Strength from Elo: 100 plays almost at random and sees one move ahead, 2500 searches deepest with no noise.
+function strength(s,elo){const t=(elo-100)/2400,ck=s.v==="checkers",dbl=s.v==="double";
+ const depth=ck?(elo<700?2:elo<1500?3:5):dbl?(elo<1000?1:2):(elo<700?1:elo<1500?2:3);
+ return{depth,noise:Math.round((1-t)*100),randomP:elo<1000?(1000-elo)/900*0.5:0}}
+function best(s,elo){const ms=legal(s).filter(m=>m.ab!=="X");if(!ms.length)return null;const st=strength(s,elo);
+ const tree={...s,ghost:s.ghost.map(g=>g.side===(s.w?"w":"b")?g:{...g,hidden:true})};
+ if(Math.random()<st.randomP)return ms[(Math.random()*ms.length)|0];
+ let top=-1e9,pick=ms[0];
+ for(const m of ms){const v=-search(apply(tree,m),st.depth,-1e9,-top+15)+Math.random()*st.noise;if(v>top){top=v;pick=m}}
+ return pick}
+
+//UI
+// Original geometric piece set, drawn on a 100×100 grid.
+const SHAPE={p:'<circle cx="50" cy="33" r="14"/><path d="M42 46h16l10 34H32z"/>',
+r:'<path d="M28 18h11v9h6v-9h10v9h6v-9h11v24l-8 6 3 32H33l3-32-8-6z"/>',
+n:'<path d="M32 80c0-18 8-26 17-32l-23 7-6-12 24-22 4-10 9 9c16 5 22 20 20 35l-3 25z"/><circle class="dot" cx="47" cy="32" r="3"/>',
+b:'<circle cx="50" cy="14" r="6"/><path d="M50 20c27 20 22 35 9 44l7 16H34l7-16c-13-9-18-24 9-44z"/><path class="cut" d="M43 47l14-14"/>',
+q:'<path d="M31 80l5-25-18-30 21 14 11-26 11 26 21-14-18 30 5 25z"/><circle cx="18" cy="23" r="5"/><circle cx="50" cy="12" r="5"/><circle cx="82" cy="23" r="5"/>',
+k:'<path d="M45 6h10v8h8v10h-8v10H45V24h-8V14h8z"/><path d="M34 80l3-20C14 48 22 29 38 32c6 1 10 4 12 8 2-4 6-7 12-8 16-3 24 16 1 28l3 20z"/>'};
+// Camel art supplied by the user.
+const CAMEL_IMG={w:"data:image/webp;base64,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",b:"data:image/webp;base64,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"};
+const artArmed=side=>`<svg class="pc ${side}" viewBox="0 0 100 100" aria-hidden="true">${SHAPE.p}<path class="crown" d="M30 17L35 4L43 12L50 1L57 12L65 4L70 17Z"/><rect x="24" y="80" width="52" height="12" rx="4"/></svg>`;
+const art=(t,side)=>t==="c"?`<img class="pc" src="${CAMEL_IMG[side]}" alt="">`:`<svg class="pc ${side}" viewBox="0 0 100 100" aria-hidden="true">${SHAPE[t]}<rect x="24" y="80" width="52" height="12" rx="4"/></svg>`;
+const $=id=>document.getElementById(id),G={k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"},NAMES={m:"checker",k:"king",q:"queen",r:"rook",b:"bishop",n:"knight",c:"camel",p:"pawn"};
+const sq=(i,h=cur().h)=>"abcdefgh"[i%8]+(h-(i/8|0));
+let path=[],cells=[],ability=null,hist,sel=-1,flipped=false,pending=null,timer=0,running=false;
+const cur=()=>hist[hist.length-1].s;
+let left,since=0,flag=null;
+const limit=()=>+$("time").value,ELO=()=>+$("elo").value,human=()=>$("side").value==="w";
+function tick(){const now=performance.now();
+ if(limit()&&hist.length>1&&!result()){const w=cur().w,k=w?"w":"b";left[k]=Math.max(0,left[k]-(now-since));if(!left[k])flag=k}
+ since=now}
+function fmt(ms){if(ms<20000)return(Math.ceil(ms/100)/10).toFixed(1);const t=Math.ceil(ms/1000);return Math.floor(t/60)+":"+String(t%60).padStart(2,"0")}
+function clocks(){for(const [id,w] of [["top",flipped],["bottom",!flipped]]){const e=$(id),k=w?"w":"b";e.hidden=!limit();
+ e.firstChild.textContent=w?"White":"Black";e.lastChild.textContent=fmt(left[k]);
+ e.className="clock"+(cur().w===w&&hist.length>1&&!result()?" on":"")+(left[k]<20000?" low":"")}}
+function result(){if(online)return online.endText||null;const s=cur();
+ if(flag){const winner=flag==="w"?"Black":"White",lone=s.v!=="checkers"&&!s.b.some(p=>p!=="."&&p.toLowerCase()!=="k"&&isW(p)===(flag==="b"));return lone?"Draw: time ran out, but a lone king can't win":`Time's up. ${winner} wins`}
+ if(!legal(s).length)return inCheck(s,s.w)?`Checkmate. ${s.w?"Black":"White"} wins`:"Draw by stalemate";
+ if(s.half>=(s.v==="checkers"?80:100))return s.v==="checkers"?"Draw: 40 moves each without progress":"Draw by the fifty-move rule";
+ const k=key(s);if(hist.filter(h=>h.k===k).length>=3)return"Draw by repetition";
+ if(s.v==="checkers")return null;
+ const rest=s.b.map((p,i)=>[p.toLowerCase(),i]).filter(([p])=>p!=="."&&p!=="k");
+ if(!s.ghost.length&&(!rest.length||s.v!=="double"&&!s.pts.w&&!s.pts.b&&((rest.length===1&&"bn".includes(rest[0][0]))||rest.every(([p,i])=>p==="b"&&((i>>3)+i)%2===((rest[0][1]>>3)+rest[0][1])%2))))return"Draw: not enough material to mate";
+ return null}
+const letter=t=>(t==="n"&&cur().v==="double")||t==="c"?"C":t.toUpperCase();
+function notation(s,m,n){if(s.v==="checkers")return sq(m.from)+(m.caps.length?"x"+m.path.map(i=>sq(i)).join("x"):"-"+sq(m.to));
+if(m.ab)return m.ab==="X"?"Extra move":m.ab==="G"||m.ab==="N"?"Vanish":({Q:"Pawn-queen ",M:"Mine ",A:"Return "})[m.ab]+sq(m.to,s.h);
+ if(m.drop){return m.drop.toUpperCase()+"*"+sq(m.to)+(inCheck(n,n.w)?legal(n).length?"+":"#":"")}
+ const p=s.b[m.from].toLowerCase(),x=s.b[m.to]!=="."||m.ep,file=i=>sq(i,s.h)[0],rank=i=>sq(i,s.h).slice(1);let t;
+ if(m.castle)t=(m.to%8)===6?"O-O":"O-O-O";else{let pre="";if(p!=="p"){pre=letter(p);const o=legal(s).filter(q=>q.to===m.to&&q.from!==m.from&&s.b[q.from]===s.b[m.from]);
+   if(o.length)pre+=o.every(a=>a.from%s.n!==m.from%s.n)?file(m.from):o.every(a=>(a.from/s.n|0)!==(m.from/s.n|0))?rank(m.from):sq(m.from,s.h)}
+  else if(x)pre=file(m.from);t=pre+(x?"x":"")+sq(m.to,s.h)+(m.promo?"="+letter(m.promo):"")}
+ if(inCheck(n,n.w))t+=legal(n).length?"+":"#";return t}
+const cpuTurn=()=>!online&&running&&$("mode").value==="cpu"&&cur().w!==human()&&!result();
+function play(m){path=[];ability=null;tick();if(flag){render();return}const s=cur(),n=apply(s,m);hist.push({s:n,k:key(n),m,t:notation(s,m,n),left:{...left}});since=performance.now();sel=-1;pending=null;render();think()}
+function think(){clearTimeout(timer);if(cpuTurn())timer=setTimeout(()=>{const m=best(cur(),ELO());if(m)play(m)},250)}
+function click(i){if(!running||result()||cpuTurn()||pending||(online&&cur().w!==(online.color==="white")))return;const s=cur();
+ if(ability){const d=drops(s).find(m=>(m.drop===ability||m.ab===ability)&&m.to===i);if(d)return act(d);ability=null}
+ if(s.v==="checkers"){const next=options().find(m=>m.path[path.length]===i);
+  if(next){if(next.path.length===path.length+1)return play(next);path.push(i)}else{path=[];sel=i!==sel&&legal(s).some(m=>m.from===i)?i:-1}return render()}
+ const ms=legal(s).filter(m=>m.from===sel&&m.to===i);
+ if(ms.length>1){pending=ms;render()}else if(ms.length)act(ms[0]);else{sel=i!==sel&&s.b[i]!=="."&&isW(s.b[i])===s.w?i:-1;render()}}
+const options=()=>sel<0?[]:legal(cur()).filter(m=>m.from===sel&&path.every((p,k)=>m.path[k]===p));
+function build(n,h){const el=$("board");el.innerHTML="";el.style.setProperty("--h",h);el.parentNode.classList.toggle("long",h>n);
+ cells=[...Array(n*h)].map(()=>{const e=document.createElement("button");e.onclick=()=>click(+e.dataset.i);el.append(e);return e})}
+// Confetti when you win: a short burst of paper pieces on a transparent canvas.
+const won=end=>/ wins/.test(end)&&($("mode").value==="two"||end.includes((human()?"White":"Black")+" wins"));
+let celebrated=null;
+function confetti(){if(matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+ const c=document.createElement("canvas");c.style.cssText="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:99";
+ c.width=innerWidth;c.height=innerHeight;document.body.append(c);const x=c.getContext("2d");
+ const cols=["#f2d45c","#2f6b4f","#d9534f","#7fc4a0","#ffffff","#739552","#ecedd1"];
+ const p=[...Array(160)].map(()=>({x:c.width/2+(Math.random()-.5)*200,y:c.height/3,vx:(Math.random()-.5)*12,vy:-(Math.random()*12+4),r:Math.random()*Math.PI,vr:(Math.random()-.5)*.3,s:6+Math.random()*6,col:cols[Math.random()*cols.length|0]}));
+ const t0=performance.now();
+ (function frame(now){x.clearRect(0,0,c.width,c.height);let alive=false;
+  for(const q of p){q.vy+=.35;q.vx*=.99;q.x+=q.vx;q.y+=q.vy;q.r+=q.vr;if(q.y<c.height+20)alive=true;
+   x.save();x.translate(q.x,q.y);x.rotate(q.r);x.fillStyle=q.col;x.fillRect(-q.s/2,-q.s/4,q.s,q.s/2);x.restore()}
+  if(alive&&now-t0<4000)requestAnimationFrame(frame);else c.remove()})(t0)}
+function render(){const s=cur(),n=s.n,h=s.h,ck=s.v==="checkers",last=hist[hist.length-1].m,end=result(),me=s.w?"w":"b",seen=($("mode").value==="two"||cur().w===human())?me:null;
+ if(cells.length!==n*h)build(n,h);
+ const targets=ck?options().map(m=>m.path[path.length]):legal(s).filter(m=>ability?(m.drop===ability||m.ab===ability):sel>=0&&m.from===sel).map(m=>m.to);
+ const view=s.b.slice();if(path.length){view[path[path.length-1]]=view[sel];view[sel]="."}
+ cells.forEach((e,k)=>{const i=flipped?n*h-1-k:k,p=view[i],t=p.toLowerCase(),side=isW(p)?"w":"b";e.dataset.i=i;e.className="sq"+((((i/n|0)+i%n)%2)?" d":"");
+  if(last&&!(last.ab==="G"||last.ab==="N")&&(last.from===i||last.to===i))e.classList.add("last");
+  if(!ck&&t==="k"&&isW(p)===s.w&&inCheck(s,s.w))e.classList.add("chk");
+  if(s.mines.some(x=>x.i===i))e.classList.add("mine");
+  if(p!=="."&&t==="p"&&s.qp[side]===i)e.classList.add("armed");
+  if(targets.includes(i)){e.classList.add("to");if(s.b[i]!=="."&&!ck)e.classList.add("occ")}
+  e.innerHTML=p==="."?"":ck?`<span class="disc ${side}">${t==="k"?"♛\uFE0E":""}</span>`:(t==="p"&&s.qp[side]===i?artArmed(side):art(t==="n"&&s.v==="double"?"c":t,side));
+  const gh=seen&&p==="."?s.ghost.find(g=>g.side===seen&&g.from===i):null;
+  if(gh)e.innerHTML=art(gh.kind,seen).replace('class="pc ','class="pc ghost ');
+  if(k%n===0)e.insertAdjacentHTML("beforeend",`<i class="rank">${sq(i).slice(1)}</i>`);
+  if((k/n|0)===h-1)e.insertAdjacentHTML("beforeend",`<i class="file">${sq(i)[0]}</i>`);
+  e.setAttribute("aria-label",sq(i)+(p==="."?"":` ${isW(p)?"white":"black"} ${NAMES[t]}`))});
+ $("status").textContent=end||(!running?"Press Start to begin":cpuTurn()?"Computer is thinking…":`${s.w?"White":"Black"} to move${inCheck(s,s.w)?" (check)":""}${s.extra===(s.w?"w":"b")?" · double move: make two moves":""}${ck&&legal(s)[0].caps.length?" (must jump)":""}`);
+if(end&&end!==celebrated){celebrated=end;if(won(end))confetti()}
+ $("about").textContent=ABOUT[s.v];
+ $("promo").hidden=!pending;$("promo").innerHTML="";
+ if(pending)for(const m of pending){const b=document.createElement("button");b.className="btn";b.innerHTML=art(m.promo==="n"&&s.v==="double"?"c":m.promo,me);b.setAttribute("aria-label","Promote to "+NAMES[m.promo]);b.title="Promote to "+NAMES[m.promo];b.onclick=()=>act(m);$("promo").append(b)}
+ const l=$("moves");l.innerHTML="";for(let i=1;i<hist.length;i+=2){const li=document.createElement("li");li.innerHTML=`<span>${hist[i].t}</span><span>${hist[i+1]?.t||""}</span>`;l.append(li)}l.scrollTop=l.scrollHeight;
+ $("abilities").hidden=s.v!=="abilities";$("undo").disabled=hist.length<2;clocks();shop(end)}
+const ABOUT={chess:"Standard chess rules.",abilities:"Chess where captured material buys abilities: a pawn that moves as a queen for one move, a bishop that vanishes for 15 of your moves, plus reinforcements and strikes.",checkers:"Jumps are compulsory. A checker that reaches the far row becomes a king.",double:"8×16 board, normal armies. Diagonal moves of bishops and queens bounce once off a side wall, stopping at the first piece. Knights are camels: they jump 3 squares one way and 2 to the side. No castling."};
+const SHOP=[["p","Pawn reinforcement",STRIKE.p,"Adds a pawn on your second rank."],
+ ["n","Knight strike",STRIKE.n,"Drops a knight onto an enemy piece."],
+ ["r","Rook strike",STRIKE.r,"Drops a rook onto an enemy piece."],
+ ["q","Queen strike",STRIKE.q,"Drops a queen onto an enemy piece."],
+ ["Q","Pawn becomes queen",ABIL.Q,"Pick your pawn. On your next move it moves like a queen, then it is a pawn again."],
+ ["G","Bishop vanishes",ABIL.G,"Pick your bishop. It disappears for 15 of your moves."],
+ ["N","Knight vanishes",ABIL.N,"Pick your knight. It disappears for 15 of your moves."],
+ ["M","Lay a mine",ABIL.M,"Pick an empty square in the enemy half. The first enemy piece (not a king) that lands there is destroyed, and its points go to you."],
+ ["X","Double move",ABIL.X,"Buy it without using your turn, then make two moves in a row before the opponent moves. Not allowed while you are in check."],
+ ["A","Piece returns",0,"Pick a square for a vanished piece. A bishop needs its own colour; a knight can go to any empty square. You can also capture an enemy piece (not a queen or king)."]];
+function buyExtra(){tick();if(flag){render();return}const s=cur(),n=apply(s,{ab:"X",to:-1});hist[hist.length-1]={...hist[hist.length-1],s:n,k:key(n)};ability=null;sel=-1;render()}
+const ICON={Q:"q",G:"b",A:"b",N:"n",M:"p",X:"q"};
+function shop(end){const s=cur(),me=s.w?"w":"b",d=end||!running||cpuTurn()||pending||(online&&cur().w!==(online.color==="white"))?[]:drops(s),gh=s.ghost.filter(g=>g.side===me).length;
+ $("points").textContent=`White: ${s.pts.w} pts · Black: ${s.pts.b} pts${gh?` · ${gh} bishop${gh>1?"s":""} away`:""}`;
+ $("shop").innerHTML="";
+ for(const [t,name,cost,tip] of SHOP){const b=document.createElement("button");b.className="btn"+(ability===t?" picked":"");
+  b.innerHTML=art(ICON[t]||t,s.w?"w":"b")+`${name} · ${cost?cost+" pts":"free"}`;
+  b.disabled=!d.some(m=>m.drop===t||m.ab===t);b.setAttribute("aria-pressed",ability===t);
+  b.onclick=()=>{if(t==="X")return online?act({ab:"X",to:-1}):buyExtra();ability=ability===t?null:t;sel=-1;render()};$("shop").append(b)}
+ const pick=SHOP.find(x=>x[0]===ability);
+ $("hint").textContent=pick?pick[3]+(pick[0]==="X"?"":" This uses your turn."):"Capture pieces to earn points, then spend them on abilities here."}
+function eloName(e){return e<500?"Brand new to chess: many random moves":e<1000?"Beginner":e<1500?"Club player":e<2000?"Strong club player":e<2400?"Expert":"Grandmaster"}
+function updateElo(){const e=ELO();$("eloVal").textContent=e;$("eloHint").textContent=eloName(e)}
+function idle(){celebrated=null;rankedActive=false;online=null;["variant","time","side","mode"].forEach(id=>$(id).disabled=false);const s=start($("variant").value),ms=limit()*1000;left={w:ms,b:ms};flag=null;hist=[{s,k:key(s),left:{...left}}];path=[];ability=null;sel=-1;pending=null;running=false;clearTimeout(timer);render()}
+function begin(){rankedActive=false;online=null;$("start").disabled=false;$("undo").disabled=false;idle();running=true;flipped=$("mode").value==="cpu"&&!human();render();think()}
+$("start").onclick=begin;
+for(const id of ["variant","time","side","mode"])$(id).onchange=idle;
+$("elo").oninput=updateElo;
+$("undo").onclick=()=>{if(hist.length<2)return;hist.pop();if($("mode").value==="cpu"&&cur().w!==human()&&hist.length>1)hist.pop();left={...hist[hist.length-1].left};flag=null;since=performance.now();path=[];ability=null;sel=-1;pending=null;render();think()};
+$("flip").onclick=()=>{flipped=!flipped;render()};
+setInterval(()=>{if(flag||!running)return;tick();if(flag){clearTimeout(timer);path=[];ability=null;sel=-1;pending=null;render()}else clocks()},100);
+// ---- Ranked online play (the server that serves this page) ----
+let rankedActive=false,online=null,tok=localStorage.getItem("sc-token")||"",lastSig="";
+const api=async(method,path,body)=>{const r=await fetch(path,{method,headers:{"content-type":"application/json",...(tok?{"x-token":tok}:{})},body:body?JSON.stringify(body):undefined});return{code:r.status,data:await r.json()}};
+const rankMsg=m=>{$("rank-status").textContent=m};
+const showRank=(p,c,r)=>{$("rank-play").hidden=!p;$("rank-cancel").hidden=!c;$("rank-resign").hidden=!r};
+const endText=o=>o.winner?`${o.winner==="w"?"White":"Black"} wins by ${o.reason}`:`Draw by ${o.reason}`;
+async function sync(){
+ if(!rankedActive||!tok)return;
+ const r=await api("GET","/api/state");
+ if(r.code===401){tok="";localStorage.removeItem("sc-token");rankedActive=false;$("rank-name").hidden=false;return rankMsg("Your session expired. Enter your name to play again.")}
+ const d=r.data;
+ if(d.status==="idle"){online=null;showRank(true,false,false);return rankMsg(`Signed in as ${d.me.name} (${d.me.elo} Elo). Press Play ranked.`)}
+ if(d.status==="queued"){online=null;showRank(false,true,false);return rankMsg(`Searching for an opponent near ${d.me.elo} Elo with ${d.time/60} min per side…`)}
+ const s=d.state,sig=JSON.stringify([s.b,s.w,s.extra,d.over]);
+ if(sig!==lastSig){path=[];sel=-1;ability=null;pending=null;lastSig=sig}
+ online={color:d.color,endText:d.over?`${endText(d.over)} · Elo ${d.eloChange>0?"+":""}${d.eloChange} (now ${d.me.elo})`:null};
+ hist=[{s,k:sig,left:{w:d.clocks.w,b:d.clocks.b},m:d.lastMove||null}];
+ left={...hist[0].left};since=performance.now();flag=null;running=true;flipped=d.color==="black";
+ const locked=["variant","time","side","mode"].map($);
+ if(!d.over){locked.forEach(e=>e.disabled=true);$("variant").value=s.v;$("time").value=String(d.time);$("side").value=d.color==="white"?"w":"b";$("mode").value="cpu";$("start").disabled=true;$("undo").disabled=true;showRank(false,false,true)}
+ else{rankedActive=false;locked.forEach(e=>e.disabled=false);$("start").disabled=false;$("undo").disabled=false;showRank(true,false,false)}
+ rankMsg(`${d.me.name} (${d.me.elo}) vs ${d.opponent.name} (${d.opponent.elo})${d.over?" · game over":""}`);
+ render();
+}
+async function act(m){const r=await api("POST","/api/move",{move:{from:m.from,to:m.to,promo:m.promo,drop:m.drop,ab:m.ab,gi:m.gi}});if(r.code!==200)rankMsg(r.data.error||"Move refused.");await sync()}
+$("rank-play").onclick=async()=>{
+ if(!tok){const r=await api("POST","/api/register",{name:$("rank-name").value.trim()});if(r.code!==200)return rankMsg(r.data.error);tok=r.data.token;localStorage.setItem("sc-token",tok);$("rank-name").hidden=true}
+ const v=$("variant").value,ranked=v==="chess"||v==="abilities"?v:"chess",time=+$("time").value;
+ if(!time)return rankMsg("Ranked games need a clock. Pick a time control first.");
+ rankedActive=true;const r=await api("POST","/api/queue",{variant:ranked,time});if(r.code!==200)return rankMsg(r.data.error);
+ if(ranked!==v)rankMsg("Ranked games are Chess or Abilities chess. Starting standard chess.");
+ lastSig="";await sync()};$("rank-cancel").onclick=async()=>{await api("POST","/api/leave");rankedActive=false;online=null;$("start").disabled=false;$("undo").disabled=false;showRank(true,false,false);rankMsg("Search cancelled.")};
+$("rank-resign").onclick=async()=>{await api("POST","/api/resign");lastSig="";await sync()};
+$("rank-name").hidden=!!tok;
+setInterval(sync,1000);
+if(tok)rankedActive=true;
+updateElo();
+idle();
+</script>
+
+</body></html>
