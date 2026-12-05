@@ -52,7 +52,7 @@ img.pc{object-fit:contain}
 #shop .btn{display:flex;align-items:center;gap:6px}#shop .pc{width:24px;height:24px;margin:0}
 ol{margin:0;padding:10px 10px 10px 42px;background:var(--panel);border:1px solid var(--line);height:240px;overflow:auto;font-variant-numeric:tabular-nums}
 li span{display:inline-block;width:75px}
-.sq{position:relative}.badge{position:absolute;top:-7px;right:-7px;min-width:26px;height:26px;padding:0 4px;border-radius:13px;color:#fff;font:700 13px/26px system-ui,sans-serif;text-align:center;box-shadow:0 1px 3px #0008;z-index:3;pointer-events:none;box-sizing:border-box}.badge.brilliant{background:#1baca6}.badge.great{background:#5c9be6}.badge.best{background:#96bc4b}.badge.blunder{background:#d62828}.badge.mistake{background:#e8871e}.badge.inacc{background:#e9c46a;color:#222}.sq.armed{box-shadow:inset 0 0 0 4px var(--accent)}.sq.mine::before{content:"";position:absolute;inset:34%;border-radius:50%;background:#b3261e;box-shadow:0 0 0 2px #fff8;z-index:0}.pc.ghost{opacity:.35}.pc .crown{fill:#f2c230;stroke:#7a5c00;stroke-width:2}input[type=range]{width:100%;accent-color:var(--accent)}#ranked,#review{display:grid;gap:6px}#rank-name{width:100%}
+.sq{position:relative}.badge{position:absolute;top:-7px;right:-7px;min-width:26px;height:26px;padding:0 4px;border-radius:13px;color:#fff;font:700 13px/26px system-ui,sans-serif;text-align:center;box-shadow:0 1px 3px #0008;z-index:3;pointer-events:none;box-sizing:border-box}.badge.book{background:#f5c542;color:#222}.badge.miss{background:#8e44ad}.badge.brilliant{background:#1baca6}.badge.great{background:#5c9be6}.badge.best{background:#96bc4b}.badge.blunder{background:#d62828}.badge.mistake{background:#e8871e}.badge.inacc{background:#e9c46a;color:#222}.sq.armed{box-shadow:inset 0 0 0 4px var(--accent)}.sq.mine::before{content:"";position:absolute;inset:34%;border-radius:50%;background:#b3261e;box-shadow:0 0 0 2px #fff8;z-index:0}.pc.ghost{opacity:.35}.pc .crown{fill:#f2c230;stroke:#7a5c00;stroke-width:2}input[type=range]{width:100%;accent-color:var(--accent)}#ranked,#review{display:grid;gap:6px}#rank-name{width:100%}
 </style>
 <main>
 <h1>Simple Chess</h1>
@@ -291,7 +291,7 @@ function render(){const s=cur(),n=s.n,h=s.h,ck=s.v==="checkers",last=curEntry().
  const targets=ck?options().map(m=>m.path[path.length]):legal(s).filter(m=>ability?(m.drop===ability||m.ab===ability):sel>=0&&m.from===sel).map(m=>m.to);
  const view=s.b.slice();if(path.length){view[path[path.length-1]]=view[sel];view[sel]="."}
  const badgeAt=rev!=null&&rev>0&&analysis?hist[rev].m.to:-1,badgeLab=badgeAt>=0?labelFor(rev-1):null;
-const BADGE={Brilliant:["!!","brilliant"],Great:["!","great"],Best:["★","best"],Blunder:["??","blunder"],Mistake:["?","mistake"],Inaccuracy:["?!","inacc"]};
+const BADGE={Book:["📖","book"],Miss:["✗","miss"],Brilliant:["!!","brilliant"],Great:["!","great"],Best:["★","best"],Blunder:["??","blunder"],Mistake:["?","mistake"],Inaccuracy:["?!","inacc"]};
  cells.forEach((e,k)=>{const i=flipped?n*h-1-k:k,p=view[i],t=p.toLowerCase(),side=isW(p)?"w":"b";e.dataset.i=i;e.className="sq"+((((i/n|0)+i%n)%2)?" d":"");
   if(last&&!(last.ab==="G"||last.ab==="N")&&(last.from===i||last.to===i))e.classList.add("last");
   if(!ck&&t==="k"&&isW(p)===s.w&&inCheck(s,s.w))e.classList.add("chk");
@@ -407,15 +407,28 @@ function isSacrifice(k){if(!hist[k]||!hist[k+1]||!hist[k+1].m)return false;const
  const piece=before.b[m.from].toLowerCase(),victim=before.b[m.to]==="."?null:before.b[m.to].toLowerCase();
  const lost=V[piece]-(victim?V[victim]:0);
  return lost>=200&&legal(after).some(x=>x.to===m.to)}
+// Opening book: lines are matched move by move, so a move stays "Book" while the game follows a known line.
+const BOOK=["e2e4 e7e5 g1f3 b8c6 f1b5","e2e4 e7e5 g1f3 b8c6 f1c4","e2e4 e7e5 g1f3 b8c6","e2e4 e7e5 g1f3","e2e4 e7e5","e2e4 c7c5","e2e4 e7e6","e2e4 c7c6","e2e4 d7d5","e2e4","d2d4 d7d5 c2c4","d2d4 d7d5","d2d4 g8f6 c2c4 g7g6","d2d4 g8f6 c2c4 e7e6","d2d4 g8f6","d2d4","c2c4 e7e5","c2c4","g1f3 d7d5","g1f3"].map(s=>s.split(" "));
+const isBook=k=>{const pre=reviewUci.slice(0,k+1);return BOOK.some(l=>pre.length<=l.length&&pre.every((m,i)=>m===l[i]))};
+// A "Miss": the opponent just blundered a piece, and the best move here was to take it.
+const squareIdx=u=>(8-+u[1])*8+(u.charCodeAt(0)-97);
+function missed(k){if(k===0||!hist[k]||!analysis[k])return false;
+ const prev=labelFor(k-1);if(prev!=="Blunder"&&prev!=="Mistake")return false;
+ const bm=analysis[k].best;if(!bm)return false;
+ const victim=hist[k].s.b[squareIdx(bm.slice(2,4))];
+ return victim!=="."&&V[victim.toLowerCase()]>=300}
 // Label for the move played at ply k (k = 0 is White's first move).
 function labelFor(k){if(!analysis||!analysis[k]||!analysis[k+1])return null;
+ if(isBook(k))return "Book";
  const mine=k%2===0?1:-1,played=reviewUci[k],best=analysis[k].best;
  const loss=mine*(analysis[k].white-analysis[k+1].white);      // how much the mover's position got worse
  const gap=mine*(analysis[k].white-analysis[k].secondWhite);    // how much better the best move is than the next best
  if(played===best){
   if(gap>=150)return isSacrifice(k)&&mine*analysis[k+1].white>=100?"Brilliant":"Great";
   return "Best"}
- if(loss>=200)return "Blunder";if(loss>=100)return "Mistake";if(loss>=50)return "Inaccuracy";return null}
+ if(loss>=200)return "Blunder";
+ if(loss>=100)return missed(k)?"Miss":"Mistake";
+ if(loss>=50)return "Inaccuracy";return null}
 function buildReviewList(){const ol=$("review-moves");ol.innerHTML="";
  for(let h=1;h<hist.length;h++){const p=h-1,lab=labelFor(p),best=analysis[p].best,played=reviewUci[p];
   const li=document.createElement("li");
