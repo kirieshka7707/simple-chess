@@ -52,7 +52,7 @@ img.pc{object-fit:contain}
 #shop .btn{display:flex;align-items:center;gap:6px}#shop .pc{width:24px;height:24px;margin:0}
 ol{margin:0;padding:10px 10px 10px 42px;background:var(--panel);border:1px solid var(--line);height:240px;overflow:auto;font-variant-numeric:tabular-nums}
 li span{display:inline-block;width:75px}
-.sq.armed{box-shadow:inset 0 0 0 4px var(--accent)}.sq.mine::before{content:"";position:absolute;inset:34%;border-radius:50%;background:#b3261e;box-shadow:0 0 0 2px #fff8;z-index:0}.pc.ghost{opacity:.35}.pc .crown{fill:#f2c230;stroke:#7a5c00;stroke-width:2}input[type=range]{width:100%;accent-color:var(--accent)}#ranked{display:grid;gap:6px}#rank-name{width:100%}
+.sq{position:relative}.badge{position:absolute;top:-7px;right:-7px;min-width:26px;height:26px;padding:0 4px;border-radius:13px;color:#fff;font:700 13px/26px system-ui,sans-serif;text-align:center;box-shadow:0 1px 3px #0008;z-index:3;pointer-events:none;box-sizing:border-box}.badge.brilliant{background:#1baca6}.badge.great{background:#5c9be6}.badge.best{background:#96bc4b}.badge.blunder{background:#d62828}.badge.mistake{background:#e8871e}.badge.inacc{background:#e9c46a;color:#222}.sq.armed{box-shadow:inset 0 0 0 4px var(--accent)}.sq.mine::before{content:"";position:absolute;inset:34%;border-radius:50%;background:#b3261e;box-shadow:0 0 0 2px #fff8;z-index:0}.pc.ghost{opacity:.35}.pc .crown{fill:#f2c230;stroke:#7a5c00;stroke-width:2}input[type=range]{width:100%;accent-color:var(--accent)}#ranked,#review{display:grid;gap:6px}#rank-name{width:100%}
 </style>
 <main>
 <h1>Simple Chess</h1>
@@ -72,8 +72,9 @@ li span{display:inline-block;width:75px}
 <section id="abilities"><strong>Abilities</strong><div id="points"></div><div id="shop" class="row"></div><small id="hint"></small></section>
 <section id="ranked"><strong>Ranked online</strong>
 <input id="rank-name" placeholder="Your name" maxlength="16">
-<div class="row"><button class="btn" id="rank-play">Play ranked</button><button class="btn" id="rank-cancel" hidden>Cancel search</button><button class="btn" id="rank-resign" hidden>Resign</button></div>
+<div class="row"><button class="btn" id="rank-play">Play ranked</button><button class="btn" id="rank-cancel" hidden>Cancel search</button><button class="btn" id="rank-resign" hidden>Resign</button><button class="btn" id="rank-review" hidden>Review game</button></div>
 <small id="rank-status"></small></section>
+<section id="review" hidden><strong>Game review</strong><small id="review-status"></small><div class="row"><button class="btn" id="rev-prev">◀</button><button class="btn" id="rev-next">▶</button><button class="btn" id="rev-exit">Exit review</button></div><ol id="review-moves"></ol></section>
 <ol id="moves"></ol>
 </aside>
 </div>
@@ -230,7 +231,9 @@ const art=(t,side)=>t==="c"?`<img class="pc" src="${CAMEL_IMG[side]}" alt="">`:`
 const $=id=>document.getElementById(id),G={k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"},NAMES={m:"checker",k:"king",q:"queen",r:"rook",b:"bishop",n:"knight",c:"camel",p:"pawn"};
 const sq=(i,h=cur().h)=>"abcdefgh"[i%8]+(h-(i/8|0));
 let path=[],cells=[],ability=null,hist,sel=-1,flipped=false,pending=null,timer=0,running=false;
-const cur=()=>hist[hist.length-1].s;
+let rev=null;
+const curEntry=()=>hist[rev!=null?rev:hist.length-1];
+const cur=()=>curEntry().s;
 let left,since=0,flag=null;
 const limit=()=>+$("time").value,ELO=()=>+$("elo").value,human=()=>$("side").value==="w";
 function tick(){const now=performance.now();
@@ -261,7 +264,7 @@ if(m.ab)return m.ab==="X"?"Extra move":m.ab==="G"||m.ab==="N"?"Vanish":({Q:"Pawn
 const cpuTurn=()=>!online&&running&&$("mode").value==="cpu"&&cur().w!==human()&&!result();
 function play(m){path=[];ability=null;tick();if(flag){render();return}const s=cur(),n=apply(s,m);hist.push({s:n,k:key(n),m,t:notation(s,m,n),left:{...left}});since=performance.now();sel=-1;pending=null;render();think()}
 function think(){clearTimeout(timer);if(cpuTurn())timer=setTimeout(()=>{const m=best(cur(),ELO());if(m)play(m)},250)}
-function click(i){if(!running||result()||cpuTurn()||pending||(online&&cur().w!==(online.color==="white")))return;const s=cur();
+function click(i){if(rev!=null||!running||result()||cpuTurn()||pending||(online&&cur().w!==(online.color==="white")))return;const s=cur();
  if(ability){const d=drops(s).find(m=>(m.drop===ability||m.ab===ability)&&m.to===i);if(d)return act(d);ability=null}
  if(s.v==="checkers"){const next=options().find(m=>m.path[path.length]===i);
   if(next){if(next.path.length===path.length+1)return play(next);path.push(i)}else{path=[];sel=i!==sel&&legal(s).some(m=>m.from===i)?i:-1}return render()}
@@ -283,10 +286,12 @@ function confetti(){if(matchMedia("(prefers-reduced-motion: reduce)").matches)re
   for(const q of p){q.vy+=.35;q.vx*=.99;q.x+=q.vx;q.y+=q.vy;q.r+=q.vr;if(q.y<c.height+20)alive=true;
    x.save();x.translate(q.x,q.y);x.rotate(q.r);x.fillStyle=q.col;x.fillRect(-q.s/2,-q.s/4,q.s,q.s/2);x.restore()}
   if(alive&&now-t0<4000)requestAnimationFrame(frame);else c.remove()})(t0)}
-function render(){const s=cur(),n=s.n,h=s.h,ck=s.v==="checkers",last=hist[hist.length-1].m,end=result(),me=s.w?"w":"b",seen=($("mode").value==="two"||cur().w===human())?me:null;
+function render(){const s=cur(),n=s.n,h=s.h,ck=s.v==="checkers",last=curEntry().m,end=result(),me=s.w?"w":"b",seen=($("mode").value==="two"||cur().w===human())?me:null;
  if(cells.length!==n*h)build(n,h);
  const targets=ck?options().map(m=>m.path[path.length]):legal(s).filter(m=>ability?(m.drop===ability||m.ab===ability):sel>=0&&m.from===sel).map(m=>m.to);
  const view=s.b.slice();if(path.length){view[path[path.length-1]]=view[sel];view[sel]="."}
+ const badgeAt=rev!=null&&rev>0&&analysis?hist[rev].m.to:-1,badgeLab=badgeAt>=0?labelFor(rev-1):null;
+const BADGE={Brilliant:["!!","brilliant"],Great:["!","great"],Best:["★","best"],Blunder:["??","blunder"],Mistake:["?","mistake"],Inaccuracy:["?!","inacc"]};
  cells.forEach((e,k)=>{const i=flipped?n*h-1-k:k,p=view[i],t=p.toLowerCase(),side=isW(p)?"w":"b";e.dataset.i=i;e.className="sq"+((((i/n|0)+i%n)%2)?" d":"");
   if(last&&!(last.ab==="G"||last.ab==="N")&&(last.from===i||last.to===i))e.classList.add("last");
   if(!ck&&t==="k"&&isW(p)===s.w&&inCheck(s,s.w))e.classList.add("chk");
@@ -296,6 +301,7 @@ function render(){const s=cur(),n=s.n,h=s.h,ck=s.v==="checkers",last=hist[hist.l
   e.innerHTML=p==="."?"":ck?`<span class="disc ${side}">${t==="k"?"♛\uFE0E":""}</span>`:(t==="p"&&s.qp[side]===i?artArmed(side):art(t==="n"&&s.v==="double"?"c":t,side));
   const gh=seen&&p==="."?s.ghost.find(g=>g.side===seen&&g.from===i):null;
   if(gh)e.innerHTML=art(gh.kind,seen).replace('class="pc ','class="pc ghost ');
+  if(i===badgeAt&&BADGE[badgeLab]){const [sym,cls]=BADGE[badgeLab];e.insertAdjacentHTML("beforeend",`<span class="badge ${cls}">${sym}</span>`)}
   if(k%n===0)e.insertAdjacentHTML("beforeend",`<i class="rank">${sq(i).slice(1)}</i>`);
   if((k/n|0)===h-1)e.insertAdjacentHTML("beforeend",`<i class="file">${sq(i)[0]}</i>`);
   e.setAttribute("aria-label",sq(i)+(p==="."?"":` ${isW(p)?"white":"black"} ${NAMES[t]}`))});
@@ -305,7 +311,7 @@ if(end&&end!==celebrated){celebrated=end;if(won(end))confetti()}
  $("promo").hidden=!pending;$("promo").innerHTML="";
  if(pending)for(const m of pending){const b=document.createElement("button");b.className="btn";b.innerHTML=art(m.promo==="n"&&s.v==="double"?"c":m.promo,me);b.setAttribute("aria-label","Promote to "+NAMES[m.promo]);b.title="Promote to "+NAMES[m.promo];b.onclick=()=>act(m);$("promo").append(b)}
  const l=$("moves");l.innerHTML="";for(let i=1;i<hist.length;i+=2){const li=document.createElement("li");li.innerHTML=`<span>${hist[i].t}</span><span>${hist[i+1]?.t||""}</span>`;l.append(li)}l.scrollTop=l.scrollHeight;
- $("abilities").hidden=s.v!=="abilities";$("undo").disabled=hist.length<2;clocks();shop(end)}
+ $("abilities").hidden=s.v!=="abilities";if(!online)$("rank-review").hidden=!(end&&s.v==="chess"&&hist.length>1);$("undo").disabled=hist.length<2;clocks();shop(end)}
 const ABOUT={chess:"Standard chess rules.",abilities:"Chess where captured material buys abilities: a pawn that moves as a queen for one move, a bishop that vanishes for 15 of your moves, plus reinforcements and strikes.",checkers:"Jumps are compulsory. A checker that reaches the far row becomes a king.",double:"8×16 board, normal armies. Diagonal moves of bishops and queens bounce once off a side wall, stopping at the first piece. Knights are camels: they jump 3 squares one way and 2 to the side. No castling."};
 const SHOP=[["p","Pawn reinforcement",STRIKE.p,"Adds a pawn on your second rank."],
  ["n","Knight strike",STRIKE.n,"Drops a knight onto an enemy piece."],
@@ -330,7 +336,7 @@ function shop(end){const s=cur(),me=s.w?"w":"b",d=end||!running||cpuTurn()||pend
  $("hint").textContent=pick?pick[3]+(pick[0]==="X"?"":" This uses your turn."):"Capture pieces to earn points, then spend them on abilities here."}
 function eloName(e){return e<500?"Brand new to chess: many random moves":e<1000?"Beginner":e<1500?"Club player":e<2000?"Strong club player":e<2400?"Expert":"Grandmaster"}
 function updateElo(){const e=ELO();$("eloVal").textContent=e;$("eloHint").textContent=eloName(e)}
-function idle(){celebrated=null;rankedActive=false;online=null;["variant","time","side","mode"].forEach(id=>$(id).disabled=false);const s=start($("variant").value),ms=limit()*1000;left={w:ms,b:ms};flag=null;hist=[{s,k:key(s),left:{...left}}];path=[];ability=null;sel=-1;pending=null;running=false;clearTimeout(timer);render()}
+function idle(){celebrated=null;rev=null;$("review").hidden=true;$("rank-review").hidden=true;$("rank-review").disabled=false;rankedActive=false;online=null;["variant","time","side","mode"].forEach(id=>$(id).disabled=false);const s=start($("variant").value),ms=limit()*1000;left={w:ms,b:ms};flag=null;hist=[{s,k:key(s),left:{...left}}];path=[];ability=null;sel=-1;pending=null;running=false;clearTimeout(timer);render()}
 function begin(){rankedActive=false;online=null;$("start").disabled=false;$("undo").disabled=false;idle();running=true;flipped=$("mode").value==="cpu"&&!human();render();think()}
 $("start").onclick=begin;
 for(const id of ["variant","time","side","mode"])$(id).onchange=idle;
@@ -353,12 +359,12 @@ async function sync(){
  if(d.status==="queued"){online=null;showRank(false,true,false);return rankMsg(`Searching for an opponent near ${d.me.elo} Elo with ${d.time/60} min per side…`)}
  const s=d.state,sig=JSON.stringify([s.b,s.w,s.extra,d.over]);
  if(sig!==lastSig){path=[];sel=-1;ability=null;pending=null;lastSig=sig}
- online={color:d.color,endText:d.over?`${endText(d.over)} · Elo ${d.eloChange>0?"+":""}${d.eloChange} (now ${d.me.elo})`:null};
+ online={color:d.color,moves:d.moves||null,endText:d.over?`${endText(d.over)} · Elo ${d.eloChange>0?"+":""}${d.eloChange} (now ${d.me.elo})`:null};
  hist=[{s,k:sig,left:{w:d.clocks.w,b:d.clocks.b},m:d.lastMove||null}];
  left={...hist[0].left};since=performance.now();flag=null;running=true;flipped=d.color==="black";
  const locked=["variant","time","side","mode"].map($);
- if(!d.over){locked.forEach(e=>e.disabled=true);$("variant").value=s.v;$("time").value=String(d.time);$("side").value=d.color==="white"?"w":"b";$("mode").value="cpu";$("start").disabled=true;$("undo").disabled=true;showRank(false,false,true)}
- else{rankedActive=false;locked.forEach(e=>e.disabled=false);$("start").disabled=false;$("undo").disabled=false;showRank(true,false,false)}
+ if(!d.over){locked.forEach(e=>e.disabled=true);$("variant").value=s.v;$("time").value=String(d.time);$("side").value=d.color==="white"?"w":"b";$("mode").value="cpu";$("start").disabled=true;$("undo").disabled=true;showRank(false,false,true);$("rank-review").hidden=true}
+ else{rankedActive=false;locked.forEach(e=>e.disabled=false);$("start").disabled=false;$("undo").disabled=false;showRank(true,false,false);$("rank-review").hidden=!d.moves}
  rankMsg(`${d.me.name} (${d.me.elo}) vs ${d.opponent.name} (${d.opponent.elo})${d.over?" · game over":""}`);
  render();
 }
@@ -372,6 +378,58 @@ $("rank-play").onclick=async()=>{
  lastSig="";await sync()};
 $("rank-cancel").onclick=async()=>{await api("POST","/api/leave");rankedActive=false;online=null;$("start").disabled=false;$("undo").disabled=false;showRank(true,false,false);rankMsg("Search cancelled.")};
 $("rank-resign").onclick=async()=>{await api("POST","/api/resign");lastSig="";await sync()};
+// ---- Game review: Stockfish 19 (lite, single-threaded) runs in this browser ----
+const sqName=i=>"abcdefgh"[i%8]+(8-(i>>3));
+function replayGame(uci){const out=[{s:start("chess"),k:"",left:{w:0,b:0},m:null}];
+ for(const u of uci){const prev=out[out.length-1].s;
+  const m=legal(prev).find(x=>!x.ab&&!x.drop&&sqName(x.from)+sqName(x.to)+(x.promo||"")===u);
+  if(!m)throw new Error("Could not replay move "+u);
+  const n=apply(prev,m);out.push({s:n,k:"",left:{w:0,b:0},m,t:notation(prev,m,n)})}
+ return out}
+let analysis=null,reviewUci=[];
+// Moves of the finished local game, in UCI notation (regular chess only). Kept in the browser, never sent to the server.
+function localMoves(){if(online||cur().v!=="chess"||hist.length<2)return null;return hist.slice(1).map(h=>sqName(h.m.from)+sqName(h.m.to)+(h.m.promo||""))}
+function analyse(uci,onProgress){return new Promise((resolve,reject)=>{
+ const w=new Worker("stockfish-19-lite-single.js"),results=[];let ply=-1,scores={};
+ const toCp=(type,v)=>type==="cp"?+v:Math.sign(+v)*(10000-Math.abs(+v)*10);
+ const next=()=>{ply++;if(ply>uci.length){w.terminate();return resolve(results)}
+  scores={};onProgress(ply,uci.length);w.postMessage("position startpos"+(ply?" moves "+uci.slice(0,ply).join(" "):""));w.postMessage("go depth 12")};
+ w.onerror=()=>{w.terminate();reject(new Error("Stockfish failed to load. Check that the engine files are in public."))};
+ w.onmessage=e=>{const line=String(e.data);
+  if(line==="uciok"){w.postMessage("setoption name MultiPV value 2");w.postMessage("isready");return}
+  if(line==="readyok")return next();
+  if(line.startsWith("info ")){const m=line.match(/multipv (\d+).* score (cp|mate) (-?\d+)/);if(m)scores[+m[1]]=toCp(m[2],m[3])}
+  if(line.startsWith("bestmove")){const sign=ply%2===0?1:-1;
+   results[ply]={white:sign*(scores[1]||0),secondWhite:sign*(scores[2]!==undefined?scores[2]:(scores[1]||0)),best:line.split(" ")[1]};next()}};
+ w.postMessage("uci")})}
+// True if the moved piece is given up for less material and the opponent can take it back.
+function isSacrifice(k){if(!hist[k]||!hist[k+1]||!hist[k+1].m)return false;const before=hist[k].s,after=hist[k+1].s,m=hist[k+1].m;
+ const piece=before.b[m.from].toLowerCase(),victim=before.b[m.to]==="."?null:before.b[m.to].toLowerCase();
+ const lost=V[piece]-(victim?V[victim]:0);
+ return lost>=200&&legal(after).some(x=>x.to===m.to)}
+// Label for the move played at ply k (k = 0 is White's first move).
+function labelFor(k){if(!analysis||!analysis[k]||!analysis[k+1])return null;
+ const mine=k%2===0?1:-1,played=reviewUci[k],best=analysis[k].best;
+ const loss=mine*(analysis[k].white-analysis[k+1].white);      // how much the mover's position got worse
+ const gap=mine*(analysis[k].white-analysis[k].secondWhite);    // how much better the best move is than the next best
+ if(played===best){
+  if(gap>=150)return isSacrifice(k)&&mine*analysis[k+1].white>=100?"Brilliant":"Great";
+  return "Best"}
+ if(loss>=200)return "Blunder";if(loss>=100)return "Mistake";if(loss>=50)return "Inaccuracy";return null}
+function buildReviewList(){const ol=$("review-moves");ol.innerHTML="";
+ for(let h=1;h<hist.length;h++){const p=h-1,lab=labelFor(p),best=analysis[p].best,played=reviewUci[p];
+  const li=document.createElement("li");
+  li.innerHTML=`<span>${p%2===0?(p/2+1)+". ":""}${hist[h].t}</span> <b>${lab||""}</b>${lab&&best&&best!==played?` · best: ${best}`:""}`;
+  li.onclick=()=>{rev=h;render()};ol.append(li)}}
+$("rank-review").onclick=async()=>{const uci=online?(online.moves||null):localMoves();if(!uci||!uci.length)return;reviewUci=uci;
+ analysis=null;$("rank-review").disabled=true;$("review").hidden=false;$("review-status").textContent="Analysing with Stockfish…";
+ try{hist=replayGame(uci);rev=0;render();
+  analysis=await analyse(uci,(i,n)=>{$("review-status").textContent=`Analysing with Stockfish: position ${i+1} of ${n+1}`});
+  $("review-status").textContent="Click a move to see the position. Mistakes are labeled.";buildReviewList()}
+ catch(err){$("review-status").textContent=err.message}};
+$("rev-prev").onclick=()=>{if(rev!=null&&rev>0){rev--;render()}};
+$("rev-next").onclick=()=>{if(rev!=null&&rev<hist.length-1){rev++;render()}};
+$("rev-exit").onclick=()=>{rev=null;$("review").hidden=true;$("rank-review").disabled=false;render()};
 $("rank-name").hidden=!!tok;
 setInterval(sync,1000);
 if(tok)rankedActive=true;
